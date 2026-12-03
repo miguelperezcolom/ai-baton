@@ -45,7 +45,7 @@
         <spring-ai.version>2.0.1</spring-ai.version>
         <mateu.version>3.0.13</mateu.version>
         <!-- Newer than Boot's: older Lombok does not run on a JDK 25+ javac. -->
-        <lombok.version>1.18.44</lombok.version>
+        <lombok.version>1.18.48</lombok.version>
         <nimbus-jose-jwt.version>10.5</nimbus-jose-jwt.version>
         <json-schema-validator.version>3.0.1</json-schema-validator.version>
         <swagger-parser.version>2.1.33</swagger-parser.version>
