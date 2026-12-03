@@ -1,0 +1,31 @@
+# An agent a workflow may call: it has an outputSchema, so it is published to EventConductor.
+# The workflow gives it the task and the input; the answer is JSON that matches this schema.
+kind: agent
+id: ticket-triage
+name: Support ticket triage
+llm: local-chat
+description: Reads a customer support ticket and says what it is about, how urgent it is, and who should take it.
+systemPrompt: |
+  You triage customer support tickets for a software company.
+  Read the ticket in the input and decide:
+  - category: billing, technical, account or other
+  - priority: low, normal, high or urgent (urgent only when the customer cannot work at all)
+  - team: finance for billing, engineering for technical, support otherwise
+  - summary: one sentence, in English, of what the customer needs
+  Answer only with the JSON object.
+outputSchema:
+  type: object
+  additionalProperties: false
+  required: [category, priority, team, summary]
+  properties:
+    category:
+      type: string
+      enum: [billing, technical, account, other]
+    priority:
+      type: string
+      enum: [low, normal, high, urgent]
+    team:
+      type: string
+      enum: [finance, engineering, support]
+    summary:
+      type: string

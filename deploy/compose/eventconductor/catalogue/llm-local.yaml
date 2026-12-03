@@ -1,0 +1,11 @@
+# The model the workflow agents use: the same local Ollama model as the console's assistant.
+# A catalogue never holds a key: credentialEnv names the control plane's environment variable.
+kind: llm
+id: local-chat
+name: Local chat model (Ollama)
+provider: OPENAI_COMPATIBLE
+model: qwen2.5:3b
+baseUrl: http://ollama:11434
+temperature: 0.0
+maxTokens: 1024
+credentialEnv: BATON_LOCAL_LLM_API_KEY

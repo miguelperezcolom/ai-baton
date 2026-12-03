@@ -1,0 +1,136 @@
+# Baton on one machine: docker compose up --build, then open http://localhost:8480 (dev / dev).
+# Everything runs locally, the models too (Ollama), so no API key is needed to try it. To use
+# Claude or OpenAI instead, set the BATON_SEED_LLM_* variables in .env before the first start.
+# EventConductor's AGENT step: add -f compose.eventconductor.yaml (see the docs).
+name: baton
+
+x-baton-common: &baton-common
+  BATON_SERVICE_TOKEN: ${BATON_SERVICE_TOKEN:?copy .env.example to .env}
+  # The browser and the services reach Keycloak by different names; the issuer is the browser's.
+  BATON_OIDC_ISSUER: http://localhost:8180/realms/baton
+  BATON_OIDC_JWKS_URI: http://keycloak:8180/realms/baton/protocol/openid-connect/certs
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: baton
+      POSTGRES_USER: baton
+      POSTGRES_PASSWORD: ${BATON_DB_PASSWORD:-baton}
+    volumes:
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baton -d baton"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm", "--http-port=8180"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      # Tokens say this issuer whichever name the request came in by, so a token the browser got
+      # and one a service got through keycloak:8180 are checked against the same value.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/realm-baton.json:/opt/keycloak/data/import/realm-baton.json:ro
+    ports: ["8180:8180"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  # Local models: one for chat, one for embeddings. Pulled once into the volume.
+  ollama:
+    image: ollama/ollama:0.13.0
+    volumes:
+      - ollama:/root/.ollama
+    ports: ["11434:11434"]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  ollama-pull:
+    image: ollama/ollama:0.13.0
+    depends_on:
+      ollama: {condition: service_healthy}
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["sh", "-c", "ollama pull ${BATON_OLLAMA_CHAT_MODEL:-qwen2.5:3b} && ollama pull ${BATON_OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}"]
+    restart: "no"
+
+  control-plane:
+    build:
+      context: ../..
+      args: {MODULE: baton-control-plane}
+    image: ghcr.io/miguelperezcolom/baton-control-plane:${BATON_VERSION:-local}
+    depends_on:
+      postgres: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      # The first start embeds Baton's documentation, which needs the embedding model pulled.
+      ollama-pull: {condition: service_completed_successfully}
+    environment:
+      <<: *baton-common
+      BATON_DB_URL: jdbc:postgresql://postgres:5432/baton
+      BATON_DB_PASSWORD: ${BATON_DB_PASSWORD:-baton}
+      BATON_CRYPTO_KEY: ${BATON_CRYPTO_KEY:?copy .env.example to .env}
+      BATON_AGENT_URL: http://agent:8095
+      # First start: a model, Baton's documentation as a RAG source and an assistant using both.
+      BATON_SEED_LLM_PROVIDER: ${BATON_SEED_LLM_PROVIDER:-OPENAI_COMPATIBLE}
+      BATON_SEED_LLM_MODEL: ${BATON_SEED_LLM_MODEL:-qwen2.5:3b}
+      BATON_SEED_LLM_BASE_URL: ${BATON_SEED_LLM_BASE_URL-http://ollama:11434}
+      BATON_SEED_LLM_API_KEY: ${BATON_SEED_LLM_API_KEY:-ollama}
+      BATON_SEED_EMBEDDINGS_MODEL: ${BATON_OLLAMA_EMBEDDING_MODEL:-nomic-embed-text}
+      BATON_SEED_EMBEDDINGS_URL: http://ollama:11434
+      BATON_SEED_RAG_URL: jdbc:postgresql://postgres:5432/baton?user=baton&password=${BATON_DB_PASSWORD:-baton}
+      BATON_SEED_MCP_SERVERS: ${BATON_SEED_MCP_SERVERS:-}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8110/actuator/health/readiness | grep -q UP"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  agent:
+    build:
+      context: ../..
+      args: {MODULE: baton-agent}
+    image: ghcr.io/miguelperezcolom/baton-agent:${BATON_VERSION:-local}
+    depends_on:
+      control-plane: {condition: service_started}
+    environment:
+      <<: *baton-common
+      BATON_CONTROL_PLANE_URL: http://control-plane:8110
+      BATON_AGENT_URL: http://agent:8095
+
+  api-mcp:
+    build:
+      context: ../..
+      args: {MODULE: baton-api-mcp}
+    image: ghcr.io/miguelperezcolom/baton-api-mcp:${BATON_VERSION:-local}
+    depends_on:
+      control-plane: {condition: service_started}
+    environment:
+      <<: *baton-common
+      BATON_CONTROL_PLANE_URL: http://control-plane:8110
+    # MCP clients connect here: http://localhost:8113/{api-id}/mcp
+    ports: ["8113:8113"]
+
+  # The one address the browser uses: the console, and the chat under /ai.
+  proxy:
+    image: caddy:2.10-alpine
+    depends_on: [control-plane, agent]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports: ["8480:8480"]
+
+volumes:
+  postgres:
+  ollama:

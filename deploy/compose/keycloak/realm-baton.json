@@ -1,0 +1,69 @@
+{
+  "realm": "baton",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      {"name": "baton-admin", "description": "Opens the console: every catalogue, credentials included."},
+      {"name": "baton-user", "description": "Chats with the agents (when the agent runtime requires a role)."},
+      {"name": "workflow-agent-executor", "description": "EventConductor and the durable worker: the published workflow agents."}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "baton-console",
+      "name": "Baton console",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:8480/*", "http://localhost:8110/*"],
+      "webOrigins": ["http://localhost:8480", "http://localhost:8110"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8480/*##http://localhost:8110/*"
+      }
+    },
+    {
+      "clientId": "workflow-agent-executor",
+      "name": "EventConductor AGENT step",
+      "publicClient": false,
+      "secret": "dev-workflow-agent-executor-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "workflow-agent-executor audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "workflow-agent-executor",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "dev",
+      "email": "dev@baton.local",
+      "firstName": "Dev",
+      "lastName": "Baton",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "dev", "temporary": false}],
+      "realmRoles": ["default-roles-baton", "baton-admin", "baton-user"]
+    },
+    {
+      "username": "service-account-workflow-agent-executor",
+      "enabled": true,
+      "serviceAccountClientId": "workflow-agent-executor",
+      "realmRoles": ["default-roles-baton", "workflow-agent-executor"]
+    }
+  ]
+}

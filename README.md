@@ -1,0 +1,105 @@
+# Baton
+
+Baton is an open-source platform to govern and run AI agents. You declare the models, MCP servers,
+APIs, RAG sources and agents in one control plane, and Baton runs the agents: in a chat, over A2A,
+or as a step of a business process in [EventConductor](https://github.com/miguelperezcolom/eventconductor).
+
+- **Catalogues.** Models (Anthropic, OpenAI, any OpenAI-compatible server such as Ollama or vLLM),
+  MCP servers, OpenAPI services exposed as MCP tools, pgvector RAG sources, agents, routes and
+  token budgets. You edit them in a web console built with [Mateu](https://github.com/miguelperezcolom/mateu),
+  or keep them as YAML in Git (GitOps).
+- **Agent runtime.** Each request is resolved to an agent through the routes. The agent gets its
+  model, tools, RAG sources and peer agents, with input/output guardrails and budgets applied.
+  Answers stream to the console's chat panel, and agents call each other over A2A.
+- **APIs as MCP.** Point Baton at an OpenAPI document, pick the operations, and any MCP client can
+  call them as tools. Each tool can be restricted to roles.
+- **Workflows.** Agents with an output schema are published to EventConductor's `AGENT` step and run
+  by a durable worker. The process gets JSON it can branch on.
+- **Secure by default.** OIDC sign-in, role checks in every service, encrypted credentials, and a
+  service token between the services. No gateway is needed.
+
+## Try it
+
+You need Docker. Everything runs locally, the models included, so no API key is needed.
+
+```bash
+git clone https://github.com/miguelperezcolom/ai-baton.git
+cd ai-baton/deploy/compose
+cp .env.example .env
+docker compose up --build
+```
+
+Open http://localhost:8480 and sign in as `dev` / `dev`. On the first start Baton creates a model,
+a RAG source with its own documentation, and an assistant that uses both. The chat button in the
+menu opens the assistant. The first start also downloads two Ollama models (about 2 GB).
+
+To use Claude instead of the local model, set these in `.env` before the first start (or edit the
+model in the console later):
+
+```bash
+BATON_SEED_LLM_PROVIDER=ANTHROPIC
+BATON_SEED_LLM_MODEL=claude-sonnet-5-5
+BATON_SEED_LLM_BASE_URL=
+BATON_SEED_LLM_API_KEY=sk-ant-...
+```
+
+### With EventConductor
+
+```bash
+docker compose -f compose.yaml -f compose.eventconductor.yaml up --build
+```
+
+This adds Redpanda, the EventConductor engine (http://localhost:8105) and Baton's workflow
+worker. It also publishes a `ticket-triage` agent from `eventconductor/catalogue`. The
+`support-ticket` workflow calls that agent and branches on its answer:
+
+```bash
+curl -X POST http://localhost:8105/workflow/api/processes -H 'Content-Type: application/json' \
+  -d '{"definitionId":"support-ticket","businessKey":"TICKET-1001","variables":{"ticketId":"TICKET-1001",
+       "customer":"Acme Corp","subject":"Cannot log in","body":"None of our users can log in since 8am. We cannot work at all."}}'
+```
+
+See [docs/eventconductor.md](docs/eventconductor.md).
+
+## Architecture
+
+| Service | Port | What it does |
+|---|---|---|
+| `baton-control-plane` | 8110 | Console, catalogues, GitOps, usage and budgets, the workflow agent catalogue |
+| `baton-agent` | 8095 | Chat (`/ai/api/agent/stream`) and A2A (`/a2a/{agentId}`). With the `workflow` profile it is the durable worker for EventConductor (8096) |
+| `baton-api-mcp` | 8113 | Each API in the catalogue as an MCP server at `/{id}/mcp` and `/{id}/sse` |
+
+In compose, Caddy serves the console and the chat on one address, Keycloak is the identity
+provider, PostgreSQL with pgvector stores the catalogues and the RAG vectors, and Ollama serves the
+models.
+
+## Documentation
+
+- [Overview](docs/overview.md)
+- [Quickstart](docs/quickstart.md)
+- [Catalogues](docs/catalogues.md)
+- [Routing, guardrails and budgets](docs/routing-guardrails-budgets.md)
+- [GitOps](docs/gitops.md)
+- [Security](docs/security.md)
+- [EventConductor](docs/eventconductor.md)
+- [Configuration reference](docs/configuration.md)
+
+## Building
+
+Java 21 and Maven:
+
+```bash
+mvn verify
+docker build --build-arg MODULE=baton-agent -t baton-agent .
+```
+
+Images for `linux/amd64` and `linux/arm64` are published to GHCR from `main` and from version tags:
+`ghcr.io/miguelperezcolom/baton-control-plane`, `baton-agent` and `baton-api-mcp`.
+
+## Status
+
+Baton is young (0.x). The catalogue formats and settings may still change between minor versions.
+
+## License
+
+[Apache License 2.0](LICENSE)

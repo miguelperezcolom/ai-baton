@@ -1,0 +1,57 @@
+# Baton api-mcp: every OpenAPI the "APIs as MCP" catalogue lists, served as an MCP server at
+# /{id}/mcp (streamable HTTP) and /{id}/sse (SSE).
+server:
+  port: ${SERVER_PORT:8113}
+
+spring:
+  application:
+    name: baton-api-mcp
+
+baton:
+  api-mcp:
+    control-plane:
+      # Service to service, never through the edge proxy: /internal/** hands out the APIs'
+      # credentials and requires the service token below.
+      url: ${BATON_CONTROL_PLANE_URL:http://localhost:8110}
+    refresh:
+      # How late a change made on the console can be. A poll that finds nothing changed mounts
+      # nothing and drops no session.
+      interval: ${BATON_API_MCP_REFRESH_INTERVAL:30s}
+      initial-delay: ${BATON_API_MCP_INITIAL_DELAY:2s}
+
+  service-token: ${BATON_SERVICE_TOKEN:}
+
+  # Verifies the caller's token for tools restricted to roles. Unset, role-restricted tools are not
+  # mounted at all; open ones still are.
+  oidc:
+    issuer: ${BATON_OIDC_ISSUER:}
+    jwks-uri: ${BATON_OIDC_JWKS_URI:}
+    audience: ${BATON_OIDC_AUDIENCE:}
+    roles-claim: ${BATON_OIDC_ROLES_CLAIM:realm_access.roles}
+    tenant-claim: ${BATON_OIDC_TENANT_CLAIM:tenant}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+      group:
+        # The readiness group is readinessState alone unless told otherwise; naming `catalogue`
+        # keeps the instance unready until it has read the catalogue once.
+        readiness:
+          include: readinessState,catalogue
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+
+logging:
+  level:
+    # The parser narrates every $ref it follows at INFO.
+    io.swagger.v3.parser: WARN

@@ -1,0 +1,42 @@
+# A support ticket arrives; Baton's ticket-triage agent classifies it; the process ends urgent
+# (page the on-call engineer) or queued for the team the agent picked.
+id: support-ticket
+name: Triage a support ticket
+steps:
+  - id: start
+    type: START
+    name: Ticket received
+
+  - id: triage
+    type: AGENT
+    name: Triage the ticket
+    preconditionStepId: start
+    timeout: PT5M
+    retries: 0                                # an AGENT failure is final
+    agent:
+      ref: ticket-triage
+      taskPrompt: "Triage this support ticket."
+      input:
+        ticketId: "${ticketId}"
+        customer: "${customer}"
+        subject: "${subject}"
+        body: "${body}"
+      outputVariable: triage
+
+  - id: route
+    type: CHOICE
+    name: Urgent?
+    preconditionStepId: triage
+
+  - id: urgent
+    type: END
+    name: Urgent — page the on-call engineer
+    preconditions:
+      - stepId: route
+        expression: "json:parse(triage).priority == 'urgent'"
+
+  - id: queued
+    type: END
+    name: Queued for the team
+    preconditions:
+      - stepId: route                         # default branch

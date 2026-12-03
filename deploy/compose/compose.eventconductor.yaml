@@ -1,0 +1,108 @@
+# EventConductor's AGENT step against Baton:
+#   docker compose -f compose.yaml -f compose.eventconductor.yaml up --build
+# Adds Redpanda, the EventConductor engine, and Baton's durable workflow worker; switches the
+# control plane to GitOps from ./eventconductor/catalogue, which is where the agents a workflow may
+# call are published from. The engine imports the definitions in ./eventconductor/workflows.
+services:
+  control-plane:
+    environment:
+      BATON_GITOPS_ENABLED: "true"
+      BATON_GITOPS_SOURCE: directory
+      BATON_GITOPS_DIRECTORY: /catalogue
+      # A directory has no webhook: it is read again every 30 s.
+      BATON_GITOPS_POLL_ENABLED: "true"
+      BATON_GITOPS_POLL_MS: "30000"
+      BATON_WORKFLOW_WORKER_URL: http://workflow-worker:8096
+      BATON_WORKFLOW_AUDIENCE: workflow-agent-executor
+      BATON_WORKFLOW_CLIENT_ID: workflow-agent-executor
+      # Named by credentialEnv in catalogue/llm-local.yaml. Ollama ignores it, but it is required.
+      BATON_LOCAL_LLM_API_KEY: ollama
+    volumes:
+      - ./eventconductor/catalogue:/catalogue:ro
+
+  redpanda:
+    image: redpandadata/redpanda:v25.2.10
+    command:
+      - redpanda
+      - start
+      - --smp=1
+      - --overprovisioned
+      - --mode=dev-container
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+    ports: ["19092:19092"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
+      interval: 4s
+      timeout: 4s
+      retries: 30
+
+  # The engine imports definitions from git; this turns the directory into a repository it can read.
+  workflows-repo:
+    image: alpine/git:2.49.1
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        rm -rf /repo/* /repo/.git && cp -r /src/. /repo/ && cd /repo &&
+        git init -q -b main && git add -A &&
+        git -c user.name=baton -c user.email=baton@localhost commit -q -m definitions &&
+        echo "definitions ready"
+    volumes:
+      - ./eventconductor/workflows:/src:ro
+      - workflows-repo:/repo
+    restart: "no"
+
+  eventconductor:
+    image: miguelperezcolom/orchestrator-standalone-app:${EVENTCONDUCTOR_VERSION:-2.42.1}
+    platform: linux/amd64
+    depends_on:
+      postgres: {condition: service_healthy}
+      redpanda: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      control-plane: {condition: service_healthy}
+      workflows-repo: {condition: service_completed_successfully}
+    environment:
+      SERVER_PORT: "8105"
+      WORKFLOW_MODE: kafka
+      WORKFLOW_PERSISTENCE: jpa
+      KAFKA_BROKERS: redpanda:9092
+      DB_URL: jdbc:postgresql://postgres:5432/eventconductor
+      DB_USERNAME: baton
+      DB_PASSWORD: ${BATON_DB_PASSWORD:-baton}
+      DDL_AUTO: none
+      FLYWAY_ENABLED: "true"
+      # Local only: the engine's REST API and console are open on localhost:8105.
+      SECURITY_ENABLED: "false"
+      WORKFLOW_GITIMPORT_REPOSITORIES_0_URL: file:///workflows-repo
+      WORKFLOW_GITIMPORT_REPOSITORIES_0_BRANCH: main
+      # The published workflow agents, read with the executor's client credentials.
+      WORKFLOW_AGENTS_CATALOGUE_URL: http://control-plane:8110/internal/workflow-agents
+      WORKFLOW_AGENTS_TOKEN_URI: http://keycloak:8180/realms/baton/protocol/openid-connect/token
+      WORKFLOW_AGENTS_CLIENT_ID: workflow-agent-executor
+      WORKFLOW_AGENTS_CLIENT_SECRET: ${BATON_WORKFLOW_CLIENT_SECRET:-dev-workflow-agent-executor-secret}
+    volumes:
+      - workflows-repo:/workflows-repo:ro
+    ports: ["8105:8105"]
+
+  # Runs the AGENT step: run-agent@1 tasks from agent-calls, answers on upstream.
+  workflow-worker:
+    image: ghcr.io/miguelperezcolom/baton-agent:${BATON_VERSION:-local}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redpanda: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+    environment:
+      SPRING_PROFILES_ACTIVE: workflow
+      BATON_SERVICE_TOKEN: ${BATON_SERVICE_TOKEN}
+      BATON_OIDC_ISSUER: http://localhost:8180/realms/baton
+      BATON_OIDC_JWKS_URI: http://keycloak:8180/realms/baton/protocol/openid-connect/certs
+      BATON_CONTROL_PLANE_URL: http://control-plane:8110
+      BATON_WORKFLOW_DB_URL: jdbc:postgresql://postgres:5432/baton_workflow
+      BATON_WORKFLOW_DB_PASSWORD: ${BATON_DB_PASSWORD:-baton}
+      BATON_KAFKA_BROKERS: redpanda:9092
+      BATON_WORKFLOW_TOKEN_URI: http://keycloak:8180/realms/baton/protocol/openid-connect/token
+      BATON_WORKFLOW_CLIENT_ID: workflow-agent-executor
+      BATON_WORKFLOW_CLIENT_SECRET: ${BATON_WORKFLOW_CLIENT_SECRET:-dev-workflow-agent-executor-secret}
+
+volumes:
+  workflows-repo:

@@ -1,0 +1,25 @@
+{
+	auto_https off
+	admin off
+}
+
+:8480 {
+	# Chat: the agent runtime. Streaming answers must not be buffered.
+	handle /ai/* {
+		reverse_proxy agent:8095 {
+			flush_interval -1
+		}
+	}
+	# A2A between agents and /internal/** are service to service: they stay on the compose network.
+	handle /a2a/* {
+		respond 404
+	}
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy control-plane:8110 {
+			flush_interval -1
+		}
+	}
+}

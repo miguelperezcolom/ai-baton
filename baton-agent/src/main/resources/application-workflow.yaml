@@ -1,0 +1,36 @@
+# The durable worker for EventConductor's AGENT step: the same image as the agent runtime, run with
+# SPRING_PROFILES_ACTIVE=workflow as a separate deployment with its own PostgreSQL database. It
+# consumes run-agent@1 tasks from Kafka and reports on the engine's upstream topic.
+server:
+  port: ${SERVER_PORT:8096}
+
+baton:
+  workflow:
+    database:
+      url: ${BATON_WORKFLOW_DB_URL:jdbc:postgresql://localhost:5432/baton_workflow}
+      username: ${BATON_WORKFLOW_DB_USERNAME:baton}
+      password: ${BATON_WORKFLOW_DB_PASSWORD:baton}
+    kafka:
+      brokers: ${BATON_KAFKA_BROKERS:localhost:9092}
+      topic: ${BATON_WORKFLOW_TOPIC:agent-calls}
+      group: ${BATON_WORKFLOW_GROUP:baton-workflow-worker}
+      replies: ${BATON_WORKFLOW_REPLIES_TOPIC:upstream}
+    # Its own service account (client credentials) for the control plane's workflow endpoints.
+    identity:
+      token-uri: ${BATON_WORKFLOW_TOKEN_URI:http://localhost:8180/realms/baton/protocol/openid-connect/token}
+      client-id: ${BATON_WORKFLOW_CLIENT_ID:workflow-agent-executor}
+      client-secret: ${BATON_WORKFLOW_CLIENT_SECRET:}
+    # Who may call its own endpoints (reconciliation, A2A from the control plane).
+    jwt:
+      issuer: ${BATON_OIDC_ISSUER:http://localhost:8180/realms/baton}
+      jwks: ${BATON_OIDC_JWKS_URI:http://localhost:8180/realms/baton/protocol/openid-connect/certs}
+      audience: ${BATON_WORKFLOW_AUDIENCE:workflow-agent-executor}
+    max-rounds: ${BATON_WORKFLOW_MAX_ROUNDS:20}
+    max-tool-calls: ${BATON_WORKFLOW_MAX_TOOL_CALLS:50}
+
+management:
+  endpoint:
+    health:
+      group:
+        readiness:
+          include: readinessState

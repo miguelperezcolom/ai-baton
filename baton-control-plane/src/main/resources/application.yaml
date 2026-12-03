@@ -1,0 +1,156 @@
+# Baton control plane. Every setting has an environment variable; the defaults are for a local
+# `docker compose up` (see deploy/compose) or `mvn spring-boot:run` against it.
+server:
+  port: ${SERVER_PORT:8110}
+  # Behind a proxy (Caddy in compose, an ingress in Kubernetes) the page's URLs follow the
+  # X-Forwarded-* headers it sets.
+  forward-headers-strategy: framework
+
+spring:
+  application:
+    name: baton-control-plane
+
+  threads:
+    virtual:
+      enabled: true
+
+  datasource:
+    # Its own PostgreSQL, with the pgvector extension when the default RAG store lives here too.
+    # It holds the only copy of the model credentials (encrypted), so back it up like one.
+    url: ${BATON_DB_URL:jdbc:postgresql://localhost:5432/baton}
+    username: ${BATON_DB_USERNAME:baton}
+    password: ${BATON_DB_PASSWORD:baton}
+    hikari:
+      connection-timeout: 20000
+      maximum-pool-size: ${BATON_DB_POOL_SIZE:8}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # The schema is Flyway's (db/migration); Hibernate only checks it matches.
+      ddl-auto: ${BATON_DDL_AUTO:validate}
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Keys fetched over the internal network, issuer checked against what the browser sees.
+          # The two differ when the provider is reached by one name from the browser and another
+          # from this service (localhost:8180 vs keycloak:8180 in compose).
+          jwk-set-uri: ${BATON_OIDC_JWKS_URI:http://localhost:8180/realms/baton/protocol/openid-connect/certs}
+          issuer-uri: ${BATON_OIDC_ISSUER:http://localhost:8180/realms/baton}
+
+baton:
+  oidc:
+    issuer: ${BATON_OIDC_ISSUER:http://localhost:8180/realms/baton}
+    jwks-uri: ${BATON_OIDC_JWKS_URI:http://localhost:8180/realms/baton/protocol/openid-connect/certs}
+    # Where the roles are in the token: Keycloak's realm roles by default; `roles` or `groups` for
+    # most other providers.
+    roles-claim: ${BATON_OIDC_ROLES_CLAIM:realm_access.roles}
+    tenant-claim: ${BATON_OIDC_TENANT_CLAIM:tenant}
+
+  security:
+    # The role the console requires. It reaches the model credentials, so it is not the role that
+    # lets someone chat with an agent (see the agent runtime's baton.security.user-role).
+    admin-role: ${BATON_ADMIN_ROLE:baton-admin}
+
+  # Presented by the agent runtime and api-mcp on /internal/**, which hands out what a running
+  # agent needs, model API keys included. Unset, /internal/** refuses everything.
+  service-token: ${BATON_SERVICE_TOKEN:}
+
+  # Where the agents answer A2A calls: a peer's URL in a resolved configuration is this plus
+  # /a2a/{agentId}. Every agent-runtime replica serves every agent there.
+  a2a-base-url: ${BATON_AGENT_URL:http://localhost:8095}
+
+  # What answers a prompt no route matches and that names no agent of its own.
+  default-agent-id: ${BATON_DEFAULT_AGENT_ID:assistant}
+
+  crypto:
+    # 32 bytes, base64 (`openssl rand -base64 32`). Encrypts the stored credentials. Unset, the
+    # catalogues work and only credential fields refuse. Rotating it makes every stored credential
+    # unreadable: there is no re-wrapping, so rotation means entering the keys again.
+    key: ${BATON_CRYPTO_KEY:}
+
+  # First start only, onto empty catalogues: an LLM, an embedding model,
+  # a RAG source with Baton's own documentation, and an assistant agent composed from them.
+  seed:
+    enabled: ${BATON_SEED_ENABLED:true}
+    agent-id: ${BATON_DEFAULT_AGENT_ID:assistant}
+    llm:
+      provider: ${BATON_SEED_LLM_PROVIDER:ANTHROPIC}       # ANTHROPIC, OPENAI or OPENAI_COMPATIBLE
+      model: ${BATON_SEED_LLM_MODEL:claude-sonnet-5-5}
+      base-url: ${BATON_SEED_LLM_BASE_URL:}                # OPENAI_COMPATIBLE only
+      api-key: ${BATON_SEED_LLM_API_KEY:}                  # may stay empty: fill it in the console
+    embeddings:
+      # Any OpenAI-shaped embeddings endpoint. Compose runs Ollama locally.
+      model: ${BATON_SEED_EMBEDDINGS_MODEL:intfloat/multilingual-e5-small}
+      base-url: ${BATON_SEED_EMBEDDINGS_URL:}
+      api-key: ${BATON_SEED_EMBEDDINGS_API_KEY:local}
+    # The pgvector store the documentation goes to. Empty: no RAG source is seeded.
+    rag-url: ${BATON_SEED_RAG_URL:}
+    # MCP servers to give the assistant, as id=url pairs separated by commas.
+    mcp-servers: ${BATON_SEED_MCP_SERVERS:}
+
+  # The catalogues as YAML in a GitHub repository, reconciled into this control plane. Git owns
+  # only what git created: an entry made in the console is never overwritten or deleted by a sync.
+  # Sync runs on a push (webhook) and at startup; the poll is off so console edits survive until
+  # the next push. Secrets never live in the repo: an LLM names an environment variable.
+  gitops:
+    enabled: ${BATON_GITOPS_ENABLED:false}
+    # github: a repository, read through the GitHub API (webhook on push). directory: a local
+    # directory — a checkout, a mounted volume or a ConfigMap — read at startup and by the poll.
+    source: ${BATON_GITOPS_SOURCE:github}
+    directory: ${BATON_GITOPS_DIRECTORY:}
+    repo: ${BATON_GITOPS_REPO:}                       # owner/name
+    branch: ${BATON_GITOPS_BRANCH:main}
+    path: ${BATON_GITOPS_PATH:baton}                  # the directory that holds the YAML
+    token: ${BATON_GITOPS_GITHUB_TOKEN:}              # read access to the repo
+    webhook-secret: ${BATON_GITOPS_WEBHOOK_SECRET:}   # required for the webhook to accept a push
+    sync-on-startup: ${BATON_GITOPS_SYNC_ON_STARTUP:true}
+    poll-enabled: ${BATON_GITOPS_POLL_ENABLED:false}
+    poll-interval-ms: ${BATON_GITOPS_POLL_MS:300000}
+    api-base: ${BATON_GITOPS_API_BASE:https://api.github.com}
+
+  # Token usage the agent runtime reports, and how long it is kept. The code floors retention at
+  # 32 days so a monthly budget never sums a month whose start was purged.
+  usage:
+    retention-days: ${BATON_USAGE_RETENTION_DAYS:90}
+    purge-cron: ${BATON_USAGE_PURGE_CRON:0 30 3 * * *}
+
+  # EventConductor's AGENT step. The engine reads the published agents here and the durable agent
+  # worker resolves and authorizes executions; both authenticate with client-credentials tokens
+  # from the same OIDC provider, carrying the role below.
+  workflow:
+    runtime-url: ${BATON_WORKFLOW_WORKER_URL:http://localhost:8096}
+    a2a-base-url: ${BATON_WORKFLOW_WORKER_URL:http://localhost:8096}
+    security:
+      issuer: ${BATON_OIDC_ISSUER:http://localhost:8180/realms/baton}
+      jwk-set-uri: ${BATON_OIDC_JWKS_URI:http://localhost:8180/realms/baton/protocol/openid-connect/certs}
+      audience: ${BATON_WORKFLOW_AUDIENCE:workflow-agent-executor}
+      client-id: ${BATON_WORKFLOW_CLIENT_ID:workflow-agent-executor}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    sampling:
+      probability: ${BATON_TRACING_SAMPLING:0.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  level:
+    org.hibernate.SQL: error
