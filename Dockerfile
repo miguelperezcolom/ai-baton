@@ -3,7 +3,7 @@
 ARG MODULE=baton-control-plane
 
 # The jar is the same on every architecture: build it once, natively.
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS build
+FROM --platform=$BUILDPLATFORM maven:3.10.0-eclipse-temurin-27 AS build
 ARG MODULE
 WORKDIR /src
 # The poms first, so a source change does not download the dependencies again.
