@@ -1,6 +1,8 @@
 package io.mateu.baton.apimcp.server;
 
 import io.mateu.baton.apimcp.call.ApiCaller;
+import io.mateu.baton.apimcp.call.Authenticator;
+import io.mateu.baton.apimcp.call.SoapCaller;
 import io.mateu.baton.apimcp.catalogue.CataloguedApi;
 import io.mateu.baton.apimcp.catalogue.CatalogueClient;
 import io.mateu.baton.apimcp.spec.SpecResolver;
@@ -43,7 +45,7 @@ class ApiMcpServersTest {
                     new io.mateu.baton.commons.security.TokenVerifier.Settings(null, null, null, null, null));
 
     private final ApiMcpServers servers =
-            new ApiMcpServers(catalogue, new SpecResolver(), new ApiCaller(), UNCONFIGURED);
+            new ApiMcpServers(catalogue, new SpecResolver(), new ApiCaller(), new SoapCaller(), new Authenticator(), UNCONFIGURED);
 
     private static CataloguedApi api(String id, CataloguedApi.Tool... tools) {
         return new CataloguedApi(id, "Bookings", "REST", "http://booking:8108", SPEC,
@@ -78,7 +80,7 @@ class ApiMcpServersTest {
 
     @Test
     void a_role_restricted_tool_refuses_a_caller_without_a_verified_token() {
-        var verifying = new ApiMcpServers(catalogue, new SpecResolver(), new ApiCaller(),
+        var verifying = new ApiMcpServers(catalogue, new SpecResolver(), new ApiCaller(), new SoapCaller(), new Authenticator(),
                 new io.mateu.baton.commons.security.TokenVerifier(
                         new io.mateu.baton.commons.security.TokenVerifier.Settings(null, "http://127.0.0.1:1/jwks", null, null, null)));
         catalogue.apis = List.of(api("bookings",
@@ -109,15 +111,50 @@ class ApiMcpServersTest {
 
     @Test
     void does_not_serve_a_kind_it_cannot_call() {
-        // A SOAP entry is allowed to exist in the catalogue before anything can read a WSDL. An
-        // endpoint that answered with no tools would look like a working server offering nothing.
-        catalogue.apis = List.of(new CataloguedApi("legacy", "Legacy", "SOAP",
+        // An endpoint that answered with no tools would look like a working server offering nothing.
+        catalogue.apis = List.of(new CataloguedApi("legacy", "Legacy", "GRAPHQL",
                 "http://legacy", SPEC, null,
                 List.of(tool("GET /bookings/{id}", "get_booking", List.of())), null));
 
         servers.refresh();
 
         assertThat(servers.endpointCount()).isZero();
+    }
+
+    @Test
+    void serves_a_soap_api_from_a_pasted_wsdl() throws Exception {
+        var wsdl = java.nio.file.Files.readString(Path.of("src/test/resources/orders.wsdl"));
+        catalogue.apis = List.of(new CataloguedApi("orders", "Orders", "SOAP", null, null, wsdl,
+                new CataloguedApi.Auth("WS_SECURITY", "svc", null, null, null, null, null), "pw",
+                List.of(new CataloguedApi.Tool("OrdersSoap/GetOrder", "get_order", "Reads one order", List.of()),
+                        new CataloguedApi.Tool("OrdersSoap/Gone", "gone", "Not in the WSDL", List.of())),
+                null));
+
+        servers.refresh();
+
+        assertThat(servers.endpointCount()).isEqualTo(1);
+    }
+
+    @Test
+    void a_pasted_openapi_document_with_no_base_url_and_no_server_is_not_served() throws Exception {
+        var spec = java.nio.file.Files.readString(Path.of(SPEC)).replaceAll("(?ms)^servers:.*?(?=^\\S)", "");
+        catalogue.apis = List.of(new CataloguedApi("bookings", "Bookings", "REST", null, null, spec,
+                null, null, List.of(tool("GET /bookings/{id}", "get_booking", List.of())), null));
+
+        servers.refresh();
+
+        assertThat(servers.endpointCount()).isZero();
+    }
+
+    @Test
+    void a_pasted_openapi_document_with_a_base_url_is_served() throws Exception {
+        var spec = java.nio.file.Files.readString(Path.of(SPEC));
+        catalogue.apis = List.of(new CataloguedApi("bookings", "Bookings", "REST", "http://booking:8108",
+                null, spec, null, null, List.of(tool("GET /bookings/{id}", "get_booking", List.of())), null));
+
+        servers.refresh();
+
+        assertThat(servers.endpointCount()).isEqualTo(1);
     }
 
     @Test

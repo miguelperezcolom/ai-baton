@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<wsdl:definitions xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
+    xmlns:tns="http://example.com/orders" xmlns:s="http://www.w3.org/2001/XMLSchema"
+    targetNamespace="http://example.com/orders" xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/">
+  <wsdl:types>
+    <s:schema elementFormDefault="qualified" targetNamespace="http://example.com/orders">
+      <s:element name="GetOrder">
+        <s:complexType><s:sequence>
+          <s:element minOccurs="1" maxOccurs="1" name="orderId" type="s:int"/>
+          <s:element minOccurs="0" maxOccurs="1" name="includeLines" type="s:boolean"/>
+        </s:sequence></s:complexType>
+      </s:element>
+      <s:element name="GetOrderResponse">
+        <s:complexType><s:sequence>
+          <s:element minOccurs="0" maxOccurs="1" name="GetOrderResult" type="tns:Order"/>
+        </s:sequence></s:complexType>
+      </s:element>
+      <s:complexType name="Entity"><s:sequence>
+        <s:element minOccurs="1" maxOccurs="1" name="id" type="s:int"/>
+      </s:sequence></s:complexType>
+      <s:complexType name="Order"><s:complexContent><s:extension base="tns:Entity"><s:sequence>
+        <s:element minOccurs="0" maxOccurs="1" name="status" type="tns:Status"/>
+        <s:element minOccurs="0" maxOccurs="unbounded" name="line" type="tns:Line"/>
+      </s:sequence></s:extension></s:complexContent></s:complexType>
+      <s:complexType name="Line"><s:sequence>
+        <s:element name="sku" type="s:string"/>
+        <s:element name="qty" type="s:int"/>
+      </s:sequence></s:complexType>
+      <s:simpleType name="Status"><s:restriction base="s:string">
+        <s:enumeration value="OPEN"/><s:enumeration value="SHIPPED"/>
+      </s:restriction></s:simpleType>
+      <s:element name="CreateOrder">
+        <s:complexType><s:sequence>
+          <s:element name="customer" type="s:string">
+            <s:annotation><s:documentation>The customer's code</s:documentation></s:annotation>
+          </s:element>
+          <s:element minOccurs="1" maxOccurs="unbounded" name="line" type="tns:Line"/>
+          <s:element minOccurs="0" name="due" type="s:date"/>
+        </s:sequence></s:complexType>
+      </s:element>
+      <s:element name="CreateOrderResponse">
+        <s:complexType><s:sequence><s:element name="CreateOrderResult" type="s:int"/></s:sequence></s:complexType>
+      </s:element>
+    </s:schema>
+  </wsdl:types>
+  <wsdl:message name="GetOrderSoapIn"><wsdl:part name="parameters" element="tns:GetOrder"/></wsdl:message>
+  <wsdl:message name="GetOrderSoapOut"><wsdl:part name="parameters" element="tns:GetOrderResponse"/></wsdl:message>
+  <wsdl:message name="CreateOrderSoapIn"><wsdl:part name="parameters" element="tns:CreateOrder"/></wsdl:message>
+  <wsdl:message name="CreateOrderSoapOut"><wsdl:part name="parameters" element="tns:CreateOrderResponse"/></wsdl:message>
+  <wsdl:portType name="OrdersSoap">
+    <wsdl:operation name="GetOrder">
+      <wsdl:documentation>Reads one order.</wsdl:documentation>
+      <wsdl:input message="tns:GetOrderSoapIn"/><wsdl:output message="tns:GetOrderSoapOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="CreateOrder">
+      <wsdl:input message="tns:CreateOrderSoapIn"/><wsdl:output message="tns:CreateOrderSoapOut"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="OrdersSoap12" type="tns:OrdersSoap">
+    <soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetOrder"><soap12:operation soapAction="http://example.com/orders/GetOrder"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input><wsdl:output><soap12:body use="literal"/></wsdl:output></wsdl:operation>
+    <wsdl:operation name="CreateOrder"><soap12:operation soapAction="http://example.com/orders/CreateOrder"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input><wsdl:output><soap12:body use="literal"/></wsdl:output></wsdl:operation>
+  </wsdl:binding>
+  <wsdl:binding name="OrdersSoap" type="tns:OrdersSoap">
+    <soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetOrder"><soap:operation soapAction="http://example.com/orders/GetOrder" style="document"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+    <wsdl:operation name="CreateOrder"><soap:operation soapAction="http://example.com/orders/CreateOrder" style="document"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input><wsdl:output><soap:body use="literal"/></wsdl:output></wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="Orders">
+    <wsdl:port name="OrdersSoap12" binding="tns:OrdersSoap12"><soap12:address location="http://legacy.example.com/orders.asmx"/></wsdl:port>
+    <wsdl:port name="OrdersSoap" binding="tns:OrdersSoap"><soap:address location="http://legacy.example.com/orders.asmx"/></wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

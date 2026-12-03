@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:t="urn:types" xmlns:tns="urn:rates" targetNamespace="urn:rates">
+  <types>
+    <xsd:schema targetNamespace="urn:rates-wrapper">
+      <xsd:import namespace="urn:types" schemaLocation="types.xsd"/>
+    </xsd:schema>
+  </types>
+  <message name="QuoteRequest"><part name="from" type="xsd:string"/><part name="to" type="xsd:string"/><part name="when" type="t:Day"/></message>
+  <message name="QuoteResponse"><part name="rate" type="t:Rate"/></message>
+  <portType name="RatesPort"><operation name="Quote"><input message="tns:QuoteRequest"/><output message="tns:QuoteResponse"/></operation></portType>
+  <binding name="RatesBinding" type="tns:RatesPort">
+    <soap:binding style="rpc" transport="http://schemas.xmlsoap.org/soap/http"/>
+    <operation name="Quote"><soap:operation soapAction=""/>
+      <input><soap:body use="literal" namespace="urn:rates"/></input>
+      <output><soap:body use="literal" namespace="urn:rates"/></output></operation>
+  </binding>
+  <service name="Rates"><port name="RatesPort" binding="tns:RatesBinding"><soap:address location="http://rates.example.com/soap"/></port></service>
+</definitions>

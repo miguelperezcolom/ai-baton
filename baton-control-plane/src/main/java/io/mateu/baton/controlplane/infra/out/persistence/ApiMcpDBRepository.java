@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.mateu.baton.controlplane.application.out.repository.ApiMcpRepository;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.ApiMcp;
+import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiAuth;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiCredential;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiKind;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiMcpId;
@@ -34,8 +35,10 @@ public class ApiMcpDBRepository implements ApiMcpRepository {
         e.setId(api.getId().value());
         e.setName(api.getName().value());
         e.setKind(api.getKind().name());
-        e.setBaseUrl(api.getBaseUrl().value());
-        e.setSpecUrl(api.getSpecUrl().value());
+        e.setBaseUrl(api.getBaseUrl() == null ? null : api.getBaseUrl().value());
+        e.setSpecUrl(api.getSpecUrl() == null ? null : api.getSpecUrl().value());
+        e.setSpecContent(api.getSpecContent());
+        e.setAuthJson(writeAuth(api.getAuth()));
         e.setCredential(api.getCredential().cipherText());
         e.setToolsJson(writeTools(api.getTools()));
         e.setDescription(api.getDescription());
@@ -70,13 +73,38 @@ public class ApiMcpDBRepository implements ApiMcpRepository {
                 new ApiMcpId(e.getId()),
                 new Name(e.getName()),
                 ApiKind.valueOf(e.getKind()),
-                new Endpoint(e.getBaseUrl()),
-                new Endpoint(e.getSpecUrl()),
+                e.getBaseUrl() == null ? null : new Endpoint(e.getBaseUrl()),
+                e.getSpecUrl() == null ? null : new Endpoint(e.getSpecUrl()),
+                e.getSpecContent(),
+                readAuth(e.getAuthJson(), e.getId()),
                 new ApiCredential(e.getCredential()),
                 readTools(e.getToolsJson(), e.getId()),
                 e.getDescription(),
                 new Enabled(e.isEnabled()),
                 new Time(e.getCreated()));
+    }
+
+    private static String writeAuth(ApiAuth auth) {
+        try {
+            return JSON.writeValueAsString(auth == null ? ApiAuth.fromSpec() : auth);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Could not store the authentication", ex);
+        }
+    }
+
+    /** Rows written before authentication was configurable used what the spec said. */
+    static ApiAuth readAuth(String json, String id) {
+        if (json == null || json.isBlank()) {
+            return ApiAuth.fromSpec();
+        }
+        try {
+            return JSON.readValue(json, ApiAuth.class);
+        } catch (Exception ex) {
+            log.error("The authentication of API MCP server {} could not be read — it will send no "
+                    + "credential until it is set again", id, ex);
+            return new ApiAuth(io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiAuthType.NONE,
+                    null, null, null, null, null, null);
+        }
     }
 
     private static String writeTools(List<ExposedTool> tools) {

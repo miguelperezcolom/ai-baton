@@ -13,6 +13,9 @@ import io.mateu.uidl.annotations.ReadOnly;
  */
 public class ExposedToolViewModel {
 
+    @Help("Offered as a tool. Imported operations start unticked")
+    boolean exposed;
+
     @ReadOnly
     @Help("The operation this tool calls, as the spec declares it")
     String operation;
@@ -21,7 +24,7 @@ public class ExposedToolViewModel {
     String toolName;
 
     @Multiline
-    @Help("What the model reads to decide whether to call it. This is the field that decides "
+    @Help("What the model reads to decide whether to call it. Required for an offered tool. This is the field that decides "
             + "whether the tool is ever used — an operationId copied from the spec is not a "
             + "description")
     String description;
@@ -34,7 +37,8 @@ public class ExposedToolViewModel {
     }
 
     public ExposedToolViewModel(String operation, String toolName, String description,
-                                String requiredRoles) {
+                                String requiredRoles, boolean exposed) {
+        this.exposed = exposed;
         this.operation = operation;
         this.toolName = toolName;
         this.description = description;
@@ -45,9 +49,11 @@ public class ExposedToolViewModel {
     public String toolName() { return toolName; }
     public String description() { return description; }
     public String requiredRoles() { return requiredRoles; }
+    public boolean exposed() { return exposed; }
 
     @Override
     public String toString() {
-        return toolName != null && !toolName.isBlank() ? toolName : operation;
+        var label = toolName != null && !toolName.isBlank() ? toolName : operation;
+        return exposed ? label : label + " (not offered)";
     }
 }

@@ -2,6 +2,12 @@ package io.mateu.baton.apimcp.server;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.mateu.baton.apimcp.call.ApiCaller;
+import io.mateu.baton.apimcp.call.Authenticator;
+import io.mateu.baton.apimcp.call.Credentials;
+import io.mateu.baton.apimcp.call.SoapCaller;
+import io.mateu.baton.commons.wsdl.SoapCodec;
+import io.mateu.baton.commons.wsdl.SoapOperation;
+import io.mateu.baton.commons.wsdl.WsdlDocument;
 import io.mateu.baton.apimcp.catalogue.CataloguedApi;
 import io.mateu.baton.apimcp.catalogue.CatalogueClient;
 import io.mateu.baton.apimcp.spec.ResolvedSpec;
@@ -50,6 +56,8 @@ public class ApiMcpServers {
     private final CatalogueClient catalogue;
     private final SpecResolver specs;
     private final ApiCaller caller;
+    private final SoapCaller soapCaller;
+    private final Authenticator authenticator;
     private final TokenVerifier tokens;
     private final ObjectMapper json = new ObjectMapper();
     private final McpJsonMapper mcpJson = McpJsonDefaults.getMapper();
@@ -66,7 +74,7 @@ public class ApiMcpServers {
      */
     private record Mounted(WebMvcSseServerTransportProvider sse, McpSyncServer sseServer,
                            WebMvcStreamableServerTransportProvider streamable, McpSyncServer streamableServer,
-                           int signature, int toolCount) {
+                           int signature, int toolCount, String specKey) {
     }
 
     /** The endpoints as request routes, read at REQUEST time so the set can change under them. */
@@ -127,7 +135,9 @@ public class ApiMcpServers {
             if (current != null) {
                 // The spec may be why it changed, and a cached document would mount the old
                 // shapes under the new offer.
-                specs.forget(api.specUrl());
+                specs.forget(api.specKey());
+                specs.forget(current.specKey());
+                authenticator.forget(api);
                 unmount(api.id(), "it changed");
             }
             mount(api, signature);
@@ -135,27 +145,37 @@ public class ApiMcpServers {
     }
 
     private void mount(CataloguedApi api, int signature) {
-        if (!"REST".equals(api.kind())) {
-            // Catalogued and honestly not served: the control plane allows a SOAP entry to exist
-            // before anything can read a WSDL, and mounting an endpoint that answers with no
-            // tools would look like a working server offering nothing.
-            log.warn("API {} is {} and is not served — only REST is implemented", api.id(),
+        if (!"REST".equals(api.kind()) && !api.isSoap()) {
+            log.warn("API {} is {} and is not served — only REST and SOAP are", api.id(),
                     api.kind());
             return;
         }
-        ResolvedSpec spec;
+        ResolvedSpec spec = null;
+        WsdlDocument wsdl = null;
         try {
-            spec = specs.resolve(api.specUrl());
+            if (api.isSoap()) {
+                wsdl = specs.resolveWsdl(api);
+            } else {
+                spec = specs.resolve(api);
+            }
         } catch (RuntimeException e) {
             log.error("API {} is not served: its spec could not be read — {}", api.id(),
                     e.getMessage());
             return;
         }
+        var baseUrl = api.baseUrl() != null && !api.baseUrl().isBlank() ? api.baseUrl()
+                : spec != null ? spec.serverUrl() : null;
+        if (spec != null && baseUrl == null) {
+            log.error("API {} is not served: it has no base url and its OpenAPI document declares "
+                    + "no absolute server", api.id());
+            return;
+        }
 
         var tools = new ArrayList<McpServerFeatures.SyncToolSpecification>();
         for (var tool : api.tools()) {
-            var operation = spec.operation(tool.operation()).orElse(null);
-            if (operation == null) {
+            var operation = spec == null ? null : spec.operation(tool.operation()).orElse(null);
+            var soapOperation = wsdl == null ? null : wsdl.operation(tool.operation()).orElse(null);
+            if (operation == null && soapOperation == null) {
                 // The spec changed under an offer composed against an older one. Dropped rather
                 // than mounted, because a tool naming an operation that no longer exists fails at
                 // call time, in front of a person, instead of here in a log.
@@ -171,7 +191,17 @@ public class ApiMcpServers {
                         + "configured (BATON_OIDC_JWKS_URI)", api.id(), tool.toolName(), tool.requiredRoles());
                 continue;
             }
-            tools.add(specificationFor(api, spec, operation, tool));
+            if (soapOperation != null) {
+                var endpoint = baseUrl != null ? baseUrl : soapOperation.endpoint();
+                if (endpoint == null || endpoint.isBlank()) {
+                    log.error("API {} exposes '{}', which has no service address in its WSDL and "
+                            + "the entry gives no base url — dropped", api.id(), tool.toolName());
+                    continue;
+                }
+                tools.add(soapSpecificationFor(api, endpoint, soapOperation, tool));
+            } else {
+                tools.add(specificationFor(api, baseUrl, spec, operation, tool));
+            }
         }
 
         if (tools.isEmpty()) {
@@ -204,18 +234,42 @@ public class ApiMcpServers {
                 .instructions(instructionsFor(api))
                 .tools(tools)
                 .build();
-        mounted.put(api.id(), new Mounted(sse, sseServer, streamable, streamableServer, signature, tools.size()));
+        mounted.put(api.id(), new Mounted(sse, sseServer, streamable, streamableServer, signature,
+                tools.size(), api.specKey()));
         mountsPerformed++;
         log.info("API {} is served at /{}/mcp (and /{}/sse) with {} tool(s)", api.id(), api.id(), api.id(), tools.size());
     }
 
     private McpServerFeatures.SyncToolSpecification specificationFor(
-            CataloguedApi api, ResolvedSpec spec, ResolvedSpec.Operation operation,
+            CataloguedApi api, String baseUrl, ResolvedSpec spec, ResolvedSpec.Operation operation,
             CataloguedApi.Tool tool) {
+        return toolSpecification(api, tool, schemaJson(operation), (credentials, arguments) ->
+                caller.call(baseUrl, credentials, operation, arguments), spec);
+    }
+
+    private McpServerFeatures.SyncToolSpecification soapSpecificationFor(
+            CataloguedApi api, String endpoint, SoapOperation operation, CataloguedApi.Tool tool) {
+        String schema;
+        try {
+            schema = json.writeValueAsString(SoapCodec.inputSchema(operation));
+        } catch (Exception e) {
+            schema = "{\"type\":\"object\",\"properties\":{}}";
+        }
+        return toolSpecification(api, tool, schema, (credentials, arguments) ->
+                soapCaller.call(endpoint, credentials, operation, arguments), null);
+    }
+
+    private interface Call {
+        ApiCaller.Outcome make(Credentials credentials, Map<String, Object> arguments);
+    }
+
+    private McpServerFeatures.SyncToolSpecification toolSpecification(
+            CataloguedApi api, CataloguedApi.Tool tool, String schemaJson, Call call,
+            ResolvedSpec spec) {
         var descriptor = McpSchema.Tool.builder()
                 .name(tool.toolName())
                 .description(tool.description())
-                .inputSchema(mcpJson, schemaJson(operation))
+                .inputSchema(mcpJson, schemaJson)
                 .build();
         var required = tool.requiredRoles();
         return McpServerFeatures.SyncToolSpecification.builder()
@@ -228,8 +282,25 @@ public class ApiMcpServers {
                             return McpSchema.CallToolResult.builder().addTextContent(refusal).isError(true).build();
                         }
                     }
-                    var outcome = caller.call(api.baseUrl(), api.secret(), spec.credential(), operation,
-                            request.arguments() == null ? Map.of() : request.arguments());
+                    var arguments = request.arguments() == null ? Map.<String, Object>of() : request.arguments();
+                    var context = exchange.transportContext();
+                    var callerAuthorization = context == null ? null : (String) context.get(AUTHORIZATION);
+                    ApiCaller.Outcome outcome;
+                    try {
+                        outcome = call.make(authenticator.credentialsFor(api, spec, callerAuthorization),
+                                arguments);
+                        if (outcome.status() == 401
+                                && "OAUTH2_CLIENT_CREDENTIALS".equals(api.auth().type())) {
+                            // The token may have been revoked before it expired: one fresh try.
+                            authenticator.forget(api);
+                            outcome = call.make(authenticator.credentialsFor(api, spec,
+                                    callerAuthorization), arguments);
+                        }
+                    } catch (Authenticator.AuthenticationException e) {
+                        log.warn("API {} tool '{}' could not authenticate: {}", api.id(),
+                                tool.toolName(), e.getMessage());
+                        outcome = new ApiCaller.Outcome(false, e.getMessage());
+                    }
                     return McpSchema.CallToolResult.builder().addTextContent(outcome.text())
                             .isError(!outcome.ok()).build();
                 })
@@ -301,8 +372,8 @@ public class ApiMcpServers {
      * it can be logged. The description is in it because it becomes the server's instructions.
      */
     private static int signatureOf(CataloguedApi api) {
-        return Objects.hash(api.kind(), api.baseUrl(), api.specUrl(), api.secret(),
-                api.description(), api.tools());
+        return Objects.hash(api.kind(), api.baseUrl(), api.specUrl(), api.specKey(), api.auth(),
+                api.secret(), api.description(), api.tools());
     }
 
     @PreDestroy

@@ -58,12 +58,13 @@ public class ApiMcpDBQueryService implements ApiMcpQueryService {
         var api = ApiMcpDBRepository.toDomain(e);
         return new ApiMcpDto(
                 e.getId(), e.getName(), ApiKind.valueOf(e.getKind()), e.getBaseUrl(), e.getSpecUrl(),
+                e.getSpecContent(), api.getAuth(),
                 // The boolean, never the value. Nothing outside the one method that decrypts should
                 // be able to carry it — the same rule the LLM catalogue follows.
                 api.getCredential().isSet(),
                 api.getTools().stream()
                         .map(t -> new ApiMcpDto.ExposedToolDto(t.operation(), t.toolName(),
-                                t.description(), t.requiredRoles()))
+                                t.description(), t.requiredRoles(), t.exposed() == null || t.exposed()))
                         .toList(),
                 e.getDescription(), e.isEnabled(), e.getCreated());
     }
@@ -71,12 +72,12 @@ public class ApiMcpDBQueryService implements ApiMcpQueryService {
     static ApiMcpRow toRow(ApiMcpEntity e) {
         var api = ApiMcpDBRepository.toDomain(e);
         return new ApiMcpRow(e.getId(), e.getName(), e.getKind(), e.getBaseUrl(),
-                api.getTools().size(),
+                api.exposedTools().size(),
                 api.getCredential().isSet() ? "set" : "missing",
                 // Catalogued but offering nothing is the state worth seeing in a listing: the entry
                 // looks finished and an agent given it gets no tools at all.
                 StatusBadge.of(!e.isEnabled() ? "disabled"
-                        : api.getTools().isEmpty() ? "no tools yet"
+                        : api.exposedTools().isEmpty() ? "no tools yet"
                         : "enabled"));
     }
 }

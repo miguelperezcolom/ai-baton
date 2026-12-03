@@ -56,7 +56,12 @@ apiKind: REST                # REST or SOAP; "kind" is taken by the file type
 baseUrl: https://orders.example.com/v1
 specUrl: https://orders.example.com/v1/openapi.json
 description: The order management API.
-credentialEnv: ORDERS_API_KEY
+auth:
+  type: OAUTH2_CLIENT_CREDENTIALS
+  tokenUrl: https://idp.example.com/realms/acme/protocol/openid-connect/token
+  clientId: baton
+  scope: orders.read orders.write
+credentialEnv: ORDERS_CLIENT_SECRET
 tools:
   - operation: GET /orders/{id}
     toolName: get_order
@@ -66,7 +71,32 @@ tools:
     toolName: cancel_order
     description: Cancels an order that has not shipped yet.
     requiredRoles: [support]
+  - operation: DELETE /orders/{id}
+    toolName: delete_order
+    exposed: false           # listed, not offered
 ```
+
+A SOAP API with its WSDL inline instead of `specUrl`:
+
+```yaml
+kind: apimcp
+id: legacy-orders
+name: Legacy orders
+apiKind: SOAP
+auth: {type: WS_SECURITY, username: baton}
+credentialEnv: LEGACY_ORDERS_PASSWORD
+spec: |
+  <?xml version="1.0" encoding="utf-8"?>
+  <wsdl:definitions ...>
+  </wsdl:definitions>
+tools:
+  - operation: OrdersSoap/GetOrder
+    toolName: get_legacy_order
+    description: Reads one order from the legacy system by its numeric id.
+```
+
+`auth` takes the fields of the [authentication table](catalogues.md#authentication); absent means
+`FROM_SPEC` for REST and `NONE` for SOAP. A tool is offered unless it says `exposed: false`.
 
 If `tools` is absent, the tools already stored are left as they are. An explicit `tools: []`
 exposes nothing, which makes the entry unusable.

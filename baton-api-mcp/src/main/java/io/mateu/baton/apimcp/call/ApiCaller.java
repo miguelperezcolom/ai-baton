@@ -41,17 +41,31 @@ public class ApiCaller {
     private static final int MAX_RESPONSE_CHARS = 60_000;
 
     private final HttpClient http = HttpClient.newBuilder()
+            // HTTP/1.1: an h2c upgrade on plain http makes some servers (old IIS among them) hang up.
+            .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(CONNECT_TIMEOUT)
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
     private final ObjectMapper json = new ObjectMapper();
 
-    /** What the model is handed back: the text, and whether it is an answer or a failure. */
-    public record Outcome(boolean ok, String text) {
+    /**
+     * What the model is handed back: the text, and whether it is an answer or a failure.
+     * {@code status} is the HTTP status, or 0 when no answer came.
+     */
+    public record Outcome(boolean ok, String text, int status) {
+        public Outcome(boolean ok, String text) {
+            this(ok, text, 0);
+        }
     }
 
+    /** With the secret placed where the API's OpenAPI document says. */
     public Outcome call(String baseUrl, String secret, ResolvedSpec.CredentialPlacement credential,
+                        ResolvedSpec.Operation operation, Map<String, Object> arguments) {
+        return call(baseUrl, Credentials.fromSpec(secret, credential), operation, arguments);
+    }
+
+    public Outcome call(String baseUrl, Credentials credentials,
                         ResolvedSpec.Operation operation, Map<String, Object> arguments) {
         var args = arguments == null ? Map.<String, Object>of() : arguments;
         try {
@@ -63,7 +77,7 @@ public class ApiCaller {
                 return new Outcome(false, "This tool needs " + String.join(", ", missing)
                         + " and it was not supplied.");
             }
-            var request = build(baseUrl, secret, credential, operation, args);
+            var request = build(baseUrl, credentials, operation, args);
             var response = http.send(request, HttpResponse.BodyHandlers.ofString());
             var body = truncate(response.body());
             log.info("{} {} answered {}", operation.method(), operation.pathTemplate(),
@@ -73,10 +87,10 @@ public class ApiCaller {
                         // A 204 is a successful call with nothing to read, and "" reads to a model
                         // as a failure it should retry.
                         ? "The call succeeded and returned no content."
-                        : body);
+                        : body, response.statusCode());
             }
             return new Outcome(false, "The API answered HTTP " + response.statusCode()
-                    + (body.isBlank() ? "." : ": " + body));
+                    + (body.isBlank() ? "." : ": " + body), response.statusCode());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Outcome(false, "The call was interrupted.");
@@ -98,8 +112,7 @@ public class ApiCaller {
                 .toList();
     }
 
-    private HttpRequest build(String baseUrl, String secret,
-                              ResolvedSpec.CredentialPlacement credential,
+    private HttpRequest build(String baseUrl, Credentials credentials,
                               ResolvedSpec.Operation operation, Map<String, Object> args)
             throws Exception {
         var path = operation.pathTemplate();
@@ -122,9 +135,8 @@ public class ApiCaller {
             }
         }
 
-        var hasSecret = secret != null && !secret.isBlank();
-        if (hasSecret && credential.kind() == ResolvedSpec.CredentialPlacement.Kind.QUERY) {
-            query.add(encode(credential.name()) + "=" + encode(secret));
+        for (var q : credentials.query()) {
+            query.add(encode(q.getKey()) + "=" + encode(q.getValue()));
         }
 
         var url = trimTrailingSlash(baseUrl) + path
@@ -134,13 +146,12 @@ public class ApiCaller {
         for (var header : headers) {
             builder.header(header[0], header[1]);
         }
-        if (hasSecret) {
-            switch (credential.kind()) {
-                case HEADER -> builder.header(credential.name(),
-                        authorizationValue(credential, secret));
-                case COOKIE -> builder.header("Cookie", credential.name() + "=" + secret);
-                case QUERY -> { /* already in the url */ }
-            }
+        for (var h : credentials.headers()) {
+            builder.header(h.getKey(), h.getValue());
+        }
+        if (!credentials.cookies().isEmpty()) {
+            builder.header("Cookie", String.join("; ", credentials.cookies().stream()
+                    .map(c -> c.getKey() + "=" + c.getValue()).toList()));
         }
 
         var bodyPublisher = HttpRequest.BodyPublishers.noBody();
@@ -151,22 +162,6 @@ public class ApiCaller {
         }
         builder.header("Accept", "application/json");
         return builder.method(operation.method(), bodyPublisher).build();
-    }
-
-    /**
-     * The value the Authorization header carries.
-     *
-     * <p>A stored secret containing a space already names its scheme — an operator who typed
-     * "Basic abc" or "Bearer abc" meant it, and prefixing that again produces a header no API
-     * accepts. A bare token gets {@code Bearer }, which is what a spec that declares nothing is
-     * assumed to want. Any other header takes the secret exactly as stored.
-     */
-    private static String authorizationValue(ResolvedSpec.CredentialPlacement credential,
-                                             String secret) {
-        if (!credential.isAuthorizationHeader() || secret.contains(" ")) {
-            return secret;
-        }
-        return "Bearer " + secret;
     }
 
     /** Form encoding, for a query string. */

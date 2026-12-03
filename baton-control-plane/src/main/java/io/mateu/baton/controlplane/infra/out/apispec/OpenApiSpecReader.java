@@ -43,10 +43,7 @@ public class OpenApiSpecReader implements ApiSpecReader {
     private static final List<String> METHODS =
             List.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
 
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    private final SpecFetcher fetcher = new SpecFetcher();
 
     @Override
     public boolean supports(ApiKind kind) {
@@ -54,13 +51,15 @@ public class OpenApiSpecReader implements ApiSpecReader {
     }
 
     @Override
-    public List<ApiOperation> read(String specUrl) {
-        var root = parse(fetch(specUrl), specUrl);
+    public List<ApiOperation> read(String specUrl, String specContent) {
+        var pasted = specContent != null && !specContent.isBlank();
+        var source = pasted ? "the pasted document" : specUrl;
+        var root = parse(pasted ? specContent : fetcher.fetch(specUrl), source);
         var paths = root.get("paths");
         if (paths == null || !paths.isObject()) {
             throw new IllegalArgumentException(
                     "That document has no 'paths' — it does not look like an OpenAPI description: "
-                    + specUrl);
+                    + source);
         }
         var operations = new ArrayList<ApiOperation>();
         paths.properties().forEach(path -> METHODS.forEach(method -> {
@@ -78,38 +77,13 @@ public class OpenApiSpecReader implements ApiSpecReader {
             // indistinguishable from one that failed, and the operator retries instead of looking
             // at the document.
             throw new IllegalArgumentException(
-                    "That OpenAPI document declares no operations: " + specUrl);
+                    "That OpenAPI document declares no operations: " + source);
         }
         return List.copyOf(operations);
     }
 
-    private String fetch(String specUrl) {
-        try {
-            var response = http.send(
-                    HttpRequest.newBuilder(URI.create(specUrl))
-                            .timeout(Duration.ofSeconds(20))
-                            .GET().build(),
-                    HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() / 100 != 2) {
-                throw new IllegalArgumentException(
-                        "The spec answered HTTP " + response.statusCode() + ": " + specUrl);
-            }
-            return response.body();
-        } catch (IllegalArgumentException e) {
-            throw e;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalArgumentException("Interrupted while fetching " + specUrl, e);
-        } catch (Exception e) {
-            // The operator is looking at the screen that asked for this, so the message has to be
-            // about their document rather than about a stack.
-            throw new IllegalArgumentException(
-                    "Could not fetch the spec at " + specUrl + ": " + e.getMessage(), e);
-        }
-    }
-
     /** JSON or YAML, decided by trying rather than by the file extension, which often lies. */
-    private JsonNode parse(String body, String specUrl) {
+    private JsonNode parse(String body, String source) {
         try {
             return JSON.readTree(body);
         } catch (Exception notJson) {
@@ -117,7 +91,7 @@ public class OpenApiSpecReader implements ApiSpecReader {
                 return YAML.readTree(body);
             } catch (Exception notYaml) {
                 throw new IllegalArgumentException(
-                        "The document at " + specUrl + " is neither JSON nor YAML", notYaml);
+                        source + " is neither JSON nor YAML", notYaml);
             }
         }
     }

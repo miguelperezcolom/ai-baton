@@ -23,8 +23,8 @@ public class CreateApiMcpUseCase {
                     "An API MCP server with id '" + command.id() + "' already exists");
         }
         repository.save(ApiMcp.of(id, new Name(command.name()), command.kind(),
-                new Endpoint(command.baseUrl()), new Endpoint(command.specUrl()),
-                command.description()));
+                Endpoint.ofNullable(command.baseUrl()), Endpoint.ofNullable(command.specUrl()),
+                command.specContent(), command.auth(), command.description()));
         return id.value();
     }
 }

@@ -37,10 +37,15 @@ public class ApiMcpEntity {
     String name;
     @Column(nullable = false)
     String kind;
-    @Column(nullable = false, length = 2048)
+    @Column(length = 2048)
     String baseUrl;
-    @Column(nullable = false, length = 2048)
+    @Column(length = 2048)
     String specUrl;
+    @Column(columnDefinition = "text")
+    String specContent;
+    /** The non-secret half of the authentication, as JSON. */
+    @Column(columnDefinition = "text")
+    String authJson;
     @Column(columnDefinition = "text")
     String credential;
     @Column(columnDefinition = "text")

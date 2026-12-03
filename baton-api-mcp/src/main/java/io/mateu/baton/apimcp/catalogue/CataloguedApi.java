@@ -18,15 +18,60 @@ import java.util.List;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record CataloguedApi(String id, String name, String kind, String baseUrl, String specUrl,
-                            String secret, List<Tool> tools, String description) {
+                            String specContent, Auth auth, String secret, List<Tool> tools,
+                            String description) {
+
+    /** Without the document pasted in and with the auth the spec declares: the original shape. */
+    public CataloguedApi(String id, String name, String kind, String baseUrl, String specUrl,
+                         String secret, List<Tool> tools, String description) {
+        this(id, name, kind, baseUrl, specUrl, null, null, secret, tools, description);
+    }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Tool(String operation, String toolName, String description,
                        List<String> requiredRoles) {
     }
 
+    /**
+     * How to authenticate to the API. {@code type} is one of FROM_SPEC, NONE, BEARER, API_KEY,
+     * BASIC, OAUTH2_CLIENT_CREDENTIALS, FORWARD_CALLER, WS_SECURITY; the secret it needs, when it
+     * needs one, is {@link CataloguedApi#secret()}.
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Auth(String type, String username, String keyName, String keyIn,
+                       String tokenUrl, String clientId, String scope) {
+
+        public static Auth fromSpec() {
+            return new Auth("FROM_SPEC", null, null, null, null, null, null);
+        }
+    }
+
     public List<Tool> tools() {
         return tools == null ? List.of() : tools;
+    }
+
+    public Auth auth() {
+        return auth == null || auth.type() == null ? Auth.fromSpec() : auth;
+    }
+
+    public boolean isSoap() {
+        return "SOAP".equals(kind);
+    }
+
+    /** What the document is cached under: its URL, or its content when it was pasted. */
+    public String specKey() {
+        return specContent != null && !specContent.isBlank()
+                ? "sha256:" + sha256(specContent)
+                : specUrl;
+    }
+
+    private static String sha256(String text) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest
+                    .getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     public boolean hasSecret() {

@@ -9,11 +9,16 @@ import java.util.Optional;
  * takes, and where the credential goes.
  *
  * <p>Everything else the document says — servers, tags, examples, response schemas — is
- * deliberately dropped. The base url comes from the catalogue and not from the spec's server list,
- * because the spec describes where the API is published and the catalogue records where THIS
- * deployment reaches it, which is regularly not the same host.
+ * deliberately dropped, except the first server: the catalogue's base url wins, because the spec
+ * describes where the API is published and the catalogue records where THIS deployment reaches it,
+ * but an entry that gives none is served at {@code serverUrl}.
  */
-public record ResolvedSpec(Map<String, Operation> operations, CredentialPlacement credential) {
+public record ResolvedSpec(Map<String, Operation> operations, CredentialPlacement credential,
+                           String serverUrl) {
+
+    public ResolvedSpec(Map<String, Operation> operations, CredentialPlacement credential) {
+        this(operations, credential, null);
+    }
 
     /** An operation the spec declares, keyed by the reference an ExposedTool records. */
     public record Operation(String method, String pathTemplate, List<Parameter> parameters,

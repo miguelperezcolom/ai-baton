@@ -20,8 +20,9 @@ public class UpdateApiMcpUseCase {
         var api = repository.findById(new ApiMcpId(command.id()))
                 .orElseThrow(() -> new IllegalArgumentException(
                         "No API MCP server with id '" + command.id() + "'"));
-        api.update(new Name(command.name()), command.kind(), new Endpoint(command.baseUrl()),
-                new Endpoint(command.specUrl()), command.description(),
+        api.update(new Name(command.name()), command.kind(), Endpoint.ofNullable(command.baseUrl()),
+                Endpoint.ofNullable(command.specUrl()), command.specContent(), command.auth(),
+                command.description(),
                 new Enabled(command.enabled()));
         repository.save(api);
     }

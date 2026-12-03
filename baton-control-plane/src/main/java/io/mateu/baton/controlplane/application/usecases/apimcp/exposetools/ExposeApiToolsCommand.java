@@ -6,6 +6,6 @@ import java.util.List;
 public record ExposeApiToolsCommand(String id, List<Tool> tools) {
 
     public record Tool(String operation, String toolName, String description,
-                       List<String> requiredRoles) {
+                       List<String> requiredRoles, boolean exposed) {
     }
 }

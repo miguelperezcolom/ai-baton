@@ -1,5 +1,6 @@
 package io.mateu.baton.controlplane.application.usecases.gitops;
 
+import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiAuth;
 import io.mateu.baton.controlplane.application.out.gitops.CatalogueSource;
 import io.mateu.baton.controlplane.application.out.gitops.CredentialResolver;
 import io.mateu.baton.controlplane.application.out.gitops.DesiredCatalogue;
@@ -296,13 +297,13 @@ public class ReconcileCatalogueUseCase {
             var name = orId(m.name(), m.id());
             if (exists) {
                 updateApiMcp.handle(new UpdateApiMcpCommand(m.id(), name, m.apiKind(), m.baseUrl(),
-                        m.specUrl(), m.description(), enabled(m.enabled())));
+                        m.specUrl(), m.spec(), apiAuth(m), m.description(), enabled(m.enabled())));
             } else {
                 createApiMcp.handle(new CreateApiMcpCommand(m.id(), name, m.apiKind(), m.baseUrl(),
-                        m.specUrl(), m.description()));
+                        m.specUrl(), m.spec(), apiAuth(m), m.description()));
                 if (!enabled(m.enabled())) {
                     updateApiMcp.handle(new UpdateApiMcpCommand(m.id(), name, m.apiKind(),
-                            m.baseUrl(), m.specUrl(), m.description(), false));
+                            m.baseUrl(), m.specUrl(), m.spec(), apiAuth(m), m.description(), false));
                 }
             }
             resolveApiCredential(m);
@@ -337,8 +338,15 @@ public class ReconcileCatalogueUseCase {
         }
         exposeApiTools.handle(new ExposeApiToolsCommand(m.id(), m.tools().stream()
                 .map(t -> new ExposeApiToolsCommand.Tool(t.operation(), t.toolName(),
-                        t.description(), t.requiredRoles()))
+                        t.description(), t.requiredRoles(),
+                        t.exposed() == null || t.exposed()))
                 .toList()));
+    }
+
+    private static ApiAuth apiAuth(ApiMcpManifest m) {
+        var a = m.auth();
+        return a == null ? null : new ApiAuth(a.type(), a.username(), a.keyName(), a.keyIn(),
+                a.tokenUrl(), a.clientId(), a.scope());
     }
 
     private void upsertRag(RagManifest m, Report report) {

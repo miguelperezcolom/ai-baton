@@ -20,7 +20,7 @@ public class ExposeApiToolsUseCase {
                         "No API MCP server with id '" + command.id() + "'"));
         api.exposeExactly(command.tools().stream()
                 .map(t -> new ExposedTool(t.operation(), t.toolName(), t.description(),
-                        t.requiredRoles()))
+                        t.requiredRoles(), t.exposed()))
                 .toList());
         repository.save(api);
     }

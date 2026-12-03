@@ -1,5 +1,6 @@
 package io.mateu.baton.controlplane.application.usecases.apimcp.importoperations;
 
+import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiKind;
 import io.mateu.baton.controlplane.application.out.apispec.ApiOperation;
 import io.mateu.baton.controlplane.application.out.apispec.ApiSpecReader;
 import io.mateu.baton.controlplane.application.out.repository.ApiMcpRepository;
@@ -29,16 +30,20 @@ public class ImportApiOperationsUseCase {
         var api = repository.findById(new ApiMcpId(apiMcpId))
                 .orElseThrow(() -> new IllegalArgumentException(
                         "No API MCP server with id '" + apiMcpId + "'"));
+        return handle(api.getKind(), api.getSpecUrl() == null ? null : api.getSpecUrl().value(),
+                api.getSpecContent());
+    }
+
+    /**
+     * The same for a document that is not saved yet: what is in the form right now, so an operator
+     * who pasted or uploaded a new version sees its operations before saving it.
+     */
+    public List<ApiOperation> handle(ApiKind kind, String specUrl, String specContent) {
         var reader = readers.stream()
-                .filter(r -> r.supports(api.getKind()))
+                .filter(r -> r.supports(kind))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(
-                        // Said out loud rather than returning nothing: an empty list would read as
-                        // "this API declares no operations", which is a different and much more
-                        // confusing thing than "this kind is not implemented yet".
-                        api.getKind() + " descriptions are not read yet — only REST/OpenAPI is. "
-                        + "The entry can stay catalogued, and its operations can be imported the "
-                        + "day a reader for it exists."));
-        return reader.read(api.getSpecUrl().value());
+                        "No reader for " + kind + " descriptions."));
+        return reader.read(specUrl, specContent);
     }
 }

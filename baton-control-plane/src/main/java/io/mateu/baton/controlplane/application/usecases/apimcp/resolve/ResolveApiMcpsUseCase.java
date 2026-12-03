@@ -45,8 +45,16 @@ public class ResolveApiMcpsUseCase {
      * decrypt.
      */
     public record ResolvedApiMcp(String id, String name, String kind, String baseUrl,
-                                 String specUrl, String secret, List<ResolvedTool> tools,
-                                 String description) {
+                                 String specUrl, String specContent, ResolvedAuth auth,
+                                 String secret, List<ResolvedTool> tools, String description) {
+    }
+
+    /**
+     * How the serving pod authenticates to the API. The secret it goes with travels beside it in
+     * {@link ResolvedApiMcp#secret()}; nothing here is secret.
+     */
+    public record ResolvedAuth(String type, String username, String keyName, String keyIn,
+                               String tokenUrl, String clientId, String scope) {
     }
 
     /**
@@ -97,7 +105,7 @@ public class ResolveApiMcpsUseCase {
         if (!api.getEnabled().value()) {
             throw new ApiMcpNotUsableException("API MCP server '" + id + "' is disabled");
         }
-        if (api.getTools().isEmpty()) {
+        if (api.exposedTools().isEmpty()) {
             // The single most likely state of a half-finished entry, and the one an operator
             // would otherwise chase in the serving pod's logs rather than on the screen they
             // composed it on.
@@ -112,13 +120,24 @@ public class ResolveApiMcpsUseCase {
                 api.getId().value(),
                 api.getName().value(),
                 api.getKind().name(),
-                api.getBaseUrl().value(),
-                api.getSpecUrl().value(),
+                api.getBaseUrl() == null ? null : api.getBaseUrl().value(),
+                api.getSpecUrl() == null ? null : api.getSpecUrl().value(),
+                api.getSpecContent(),
+                auth(api),
                 api.getCredential().isSet() ? cipher.decrypt(api.getCredential().cipherText()) : null,
-                api.getTools().stream()
+                // Only what the operator ticked. The rest of the imported operations stay in the
+                // catalogue so they can be ticked later, but the serving pod never learns of them.
+                api.exposedTools().stream()
                         .map(t -> new ResolvedTool(t.operation(), t.toolName(), t.description(),
                                 t.requiredRoles()))
                         .toList(),
                 api.getDescription());
+    }
+
+    private static ResolvedAuth auth(ApiMcp api) {
+        var auth = api.getAuth();
+        return new ResolvedAuth(auth.type().name(), auth.username(), auth.keyName(),
+                auth.keyIn() == null ? null : auth.keyIn().name(), auth.tokenUrl(), auth.clientId(),
+                auth.scope());
     }
 }

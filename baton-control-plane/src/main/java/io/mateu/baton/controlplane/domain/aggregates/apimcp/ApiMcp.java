@@ -1,5 +1,7 @@
 package io.mateu.baton.controlplane.domain.aggregates.apimcp;
 
+import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiAuth;
+import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiAuthType;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiCredential;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiKind;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiMcpId;
@@ -42,10 +44,17 @@ public class ApiMcp {
     ApiMcpId id;
     Name name;
     ApiKind kind;
-    /** Where calls go. The spec's own server list is advisory; this is the one that is used. */
+    /**
+     * Where calls go, overriding the address the document gives (the OpenAPI's first server, the
+     * WSDL's soap:address). Null to use the document's.
+     */
     Endpoint baseUrl;
-    /** Where the OpenAPI document or WSDL is fetched from when operations are imported. */
+    /** Where the OpenAPI document or WSDL is fetched from. Null when it is stored here instead. */
     Endpoint specUrl;
+    /** The OpenAPI document or WSDL itself, pasted or uploaded. Takes precedence over specUrl. */
+    String specContent;
+    /** How Baton authenticates to it; the secret part is {@link #credential}. */
+    ApiAuth auth;
     ApiCredential credential;
     /** The operations offered as tools. Empty until someone imports and chooses. */
     List<ExposedTool> tools;
@@ -54,13 +63,16 @@ public class ApiMcp {
     Time created;
 
     public static ApiMcp of(ApiMcpId id, Name name, ApiKind kind, Endpoint baseUrl,
-                            Endpoint specUrl, String description) {
+                            Endpoint specUrl, String specContent, ApiAuth auth, String description) {
         var api = new ApiMcp();
         api.id = id;
         api.name = name;
         api.kind = kind;
         api.baseUrl = baseUrl;
         api.specUrl = specUrl;
+        api.specContent = blankToNull(specContent);
+        api.auth = auth == null ? ApiAuth.fromSpec() : auth;
+        api.checkSpec();
         api.credential = ApiCredential.none();
         api.tools = List.of();
         api.description = description;
@@ -71,11 +83,14 @@ public class ApiMcp {
 
     /** Everything about an API except its credential and its tools, which change on their own. */
     public void update(Name name, ApiKind kind, Endpoint baseUrl, Endpoint specUrl,
-                       String description, Enabled enabled) {
+                       String specContent, ApiAuth auth, String description, Enabled enabled) {
         this.name = name;
         this.kind = kind;
         this.baseUrl = baseUrl;
         this.specUrl = specUrl;
+        this.specContent = blankToNull(specContent);
+        this.auth = auth == null ? ApiAuth.fromSpec() : auth;
+        checkSpec();
         this.description = description;
         this.enabled = enabled;
     }
@@ -98,7 +113,7 @@ public class ApiMcp {
         if (names != chosen.size()) {
             // A model picks a tool by name. Two with the same one is not a duplicate row, it is an
             // ambiguity the model resolves silently and differently each time.
-            throw new IllegalArgumentException("Two tools of this API share a name");
+            throw new IllegalArgumentException("Two operations of this API share a tool name");
         }
         this.tools = chosen;
     }
@@ -108,6 +123,33 @@ public class ApiMcp {
      * and with the key that opens it if it needs one.
      */
     public boolean isUsable() {
-        return enabled.value() && !tools.isEmpty();
+        return enabled.value() && tools.stream().anyMatch(ExposedTool::exposed);
+    }
+
+    /** The operations actually offered, in the order they are listed. */
+    public List<ExposedTool> exposedTools() {
+        return tools.stream().filter(ExposedTool::exposed).toList();
+    }
+
+    public boolean hasSpecContent() {
+        return specContent != null;
+    }
+
+    private void checkSpec() {
+        if (specUrl == null && specContent == null) {
+            throw new IllegalArgumentException("An API needs its OpenAPI document or WSDL: give "
+                    + "its URL, paste it or upload it");
+        }
+        if (auth.type() == ApiAuthType.WS_SECURITY && kind != ApiKind.SOAP) {
+            throw new IllegalArgumentException("WS-Security is for SOAP APIs");
+        }
+        if (auth.type() == ApiAuthType.FROM_SPEC && kind == ApiKind.SOAP) {
+            // A WSDL says nothing about credentials: for SOAP this means none.
+            auth = new ApiAuth(ApiAuthType.NONE, null, null, null, null, null, null);
+        }
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s;
     }
 }
