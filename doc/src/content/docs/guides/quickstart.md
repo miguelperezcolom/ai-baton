@@ -1,4 +1,7 @@
-# Baton quickstart with Docker Compose
+---
+title: "Quickstart"
+description: "Run the whole of Baton on one machine with Docker Compose and local models."
+---
 
 This guide runs the whole of Baton on one machine with Docker Compose: the control plane, the
 agent runtime, the API MCP server, PostgreSQL, Keycloak, a Caddy proxy and Ollama for local models.
@@ -117,6 +120,6 @@ agent.
 catalogues and does not download the models again. `docker compose down -v` deletes them and the
 next start seeds again.
 
-The values in `.env.example` are for development only. See `security.md` before exposing anything.
+The values in `.env.example` are for development only. See [Security](/guides/security/) before exposing anything.
 
-To add EventConductor and the workflow worker, see `eventconductor.md`.
+To add EventConductor and the workflow worker, see [EventConductor](/guides/eventconductor/).

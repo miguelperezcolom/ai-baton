@@ -1,9 +1,12 @@
-# Baton configuration reference
+---
+title: "Configuration"
+description: "Every environment variable of every Baton service."
+---
 
 Every Baton setting is an environment variable, read by Spring Boot from each module's
 `src/main/resources/application.yaml` (and `application-workflow.yaml` and
 `application.properties`). The defaults suit a local run against the compose stack; compose
-overrides several of them (see `quickstart.md`). An empty default means "not set".
+overrides several of them (see [Quickstart](/guides/quickstart/)). An empty default means "not set".
 
 ## Baton control plane: server and database
 

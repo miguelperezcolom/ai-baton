@@ -1,4 +1,7 @@
-# Baton agents in EventConductor workflows
+---
+title: "EventConductor"
+description: "Baton agents as AGENT steps of EventConductor business processes."
+---
 
 EventConductor is a workflow and saga engine. Its `AGENT` step calls an agent from Baton's
 catalogue: the workflow gives the agent a task and explicit input, and gets back JSON that matches
@@ -65,7 +68,7 @@ WORKFLOW_AGENTS_CLIENT_SECRET: ${BATON_WORKFLOW_CLIENT_SECRET:-dev-workflow-agen
 
 Each entry carries the agent's id, name, description, MCP, RAG and peer ids, `outputSchema` and the
 catalogue revision. The token must come from the `workflow-agent-executor` client and carry that
-realm role and audience (see `security.md`). Definition import fails if the catalogue cannot be
+realm role and audience (see [Security](/guides/security/)). Definition import fails if the catalogue cannot be
 read or an `AGENT` step names an agent that is not published.
 
 ## How the Baton workflow worker runs an AGENT step
@@ -88,7 +91,7 @@ If a tool that is not marked read-only was dispatched and its outcome is unknown
 worker restarted mid-call), the invocation goes to `REVIEW_REQUIRED` and the process is held. An
 operator confirms the real result in the console (Workflow agent executions, "Confirm
 reconciliation") or cancels the chain. The worker's settings are in
-`baton-agent/src/main/resources/application-workflow.yaml` (see `configuration.md`).
+`baton-agent/src/main/resources/application-workflow.yaml` (see [Configuration](/reference/configuration/)).
 
 ## The Baton support-ticket example: the model
 

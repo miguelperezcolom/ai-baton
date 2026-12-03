@@ -4,3 +4,6 @@
 **/*.iml
 deploy
 **/node_modules
+doc/node_modules
+doc/dist
+doc/.astro

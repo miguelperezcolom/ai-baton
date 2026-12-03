@@ -1,0 +1,46 @@
+---
+title: "HTTP endpoints"
+description: "Every HTTP endpoint the Baton services expose, who may call it and what for."
+---
+
+## Agent runtime (`baton-agent`, port 8095)
+
+| Method and path | Caller | What it does |
+|---|---|---|
+| `POST /ai/api/agent/stream` | Signed-in users (bearer token) | Chat with server-sent events. Body `{"message","sessionId", "currentRoute"?, "locale"?, "menuContext"?, "context"?}`. Headers `X-Agent-Channel` and `X-Default-Agent` are optional. Events: [Architecture](/guides/architecture/#what-the-baton-agent-runtime-returns). |
+| `POST /ai/api/agent/chat` | Signed-in users | The same, answered as plain text in one piece. |
+| `GET /a2a/{agentId}/.well-known/agent-card.json` | Anyone who can reach it | The agent's A2A Agent Card. |
+| `POST /a2a/{agentId}` | Bearer token | A2A JSON-RPC (`message/send`). Used by peer agents; see [A2A](/guides/routing-guardrails-budgets/#a2a-between-baton-agents). |
+
+With the `workflow` profile (the durable worker, port 8096) the same image serves
+`POST /a2a/{agentId}` for EventConductor and the `/internal/workflow-agent-executions/**`
+operations endpoints. See [EventConductor](/guides/eventconductor/).
+
+## Control plane (`baton-control-plane`, port 8110)
+
+| Method and path | Caller | What it does |
+|---|---|---|
+| `/` and the console pages | Users with `baton-admin` | The Mateu console. |
+| `POST /webhooks/github` | GitHub (HMAC `X-Hub-Signature-256`) | Triggers a GitOps sync. See [GitOps](/guides/gitops/#the-baton-gitops-webhook). |
+| `POST /internal/agents/resolve` | Agent runtime (service token) | Picks and resolves the agent for a request: routes, budgets, guardrails. |
+| `GET /internal/agents/default`, `GET /internal/agents/{id}/config`, `POST /internal/agents/{id}/resolve` | Agent runtime | One agent's configuration. |
+| `POST /internal/rag/{ragId}/search` | Agent runtime | Embeds a query and searches a RAG source. |
+| `POST /internal/usage` | Agent runtime | Records token usage. |
+| `GET /internal/api-mcps`, `GET /internal/api-mcps/{id}` | `baton-api-mcp` | The APIs to serve, with their decrypted secrets. |
+| `GET /internal/workflow-agents` | EventConductor | The agents published to workflows, with their output schemas. |
+| `/internal/workflow-agent-executions/**` | Workflow worker | Resolution, authorization, RAG and usage for workflow executions. |
+| `/actuator/health/**`, `/actuator/prometheus` | Probes and metrics | |
+
+Every `/internal/**` call must carry `X-Baton-Service-Token`. Never publish these paths: the
+compose proxy answers 404 for them. See [Security](/guides/security/#the-baton-service-token).
+
+## API MCP server (`baton-api-mcp`, port 8113)
+
+| Path | What it serves |
+|---|---|
+| `/{apiId}/mcp` | The API as an MCP server over Streamable HTTP. |
+| `/{apiId}/sse` and `/{apiId}/message` | The same over the older SSE transport. |
+| `/actuator/health/**` | Readiness reports whether the catalogue could be read. |
+
+Tools without required roles can be called by anyone who reaches the service. See
+[Security](/guides/security/#baton-api-mcp-tool-authorization).

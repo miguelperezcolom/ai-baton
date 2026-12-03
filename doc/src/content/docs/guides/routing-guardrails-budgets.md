@@ -1,4 +1,7 @@
-# Baton routes, guardrails, budgets and A2A
+---
+title: "Routes, guardrails and budgets"
+description: "Which agent answers whom, what is checked around it, how much it may spend, and A2A between agents."
+---
 
 Routes decide which agent answers a prompt. Guardrails are agents that check the text before and
 after it. Budgets cap token spend. A2A lets agents call each other. All four are enforced by the
