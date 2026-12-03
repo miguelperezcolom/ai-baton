@@ -8,7 +8,7 @@ import java.util.List;
  * Reads an API's own description and says what operations it declares.
  *
  * <p>A port, so the domain and the use cases never learn what an OpenAPI document looks like, and
- * so the SOAP half can arrive as another adapter rather than as a branch through everything.
+ * so SOAP is another adapter rather than a branch through everything.
  */
 public interface ApiSpecReader {
 
@@ -16,10 +16,11 @@ public interface ApiSpecReader {
     boolean supports(ApiKind kind);
 
     /**
-     * @param specUrl where the document lives
+     * @param specUrl     where the document lives, or null when it was pasted or uploaded
+     * @param specContent the document itself, or null to fetch it from {@code specUrl}
      * @return the operations it declares, in the order the document lists them
      * @throws IllegalArgumentException if the document cannot be fetched or understood — said
      *         plainly, because the operator is looking at the screen that asked for it
      */
-    List<ApiOperation> read(String specUrl);
+    List<ApiOperation> read(String specUrl, String specContent);
 }

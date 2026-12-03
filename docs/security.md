@@ -112,6 +112,16 @@ When `baton-api-mcp` has no `BATON_OIDC_JWKS_URI`, tools with `requiredRoles` ar
 all; tools without roles still are. Tools without roles can be called by anyone who can reach the
 service, so keep it on an internal network or behind your own authentication.
 
+
+### Credentials to the APIs themselves
+
+How `baton-api-mcp` authenticates to each API is set per entry (see
+[Catalogues](catalogues.md#authentication)). Its one secret is stored encrypted in the control
+plane and reaches `baton-api-mcp` over the service-token-protected `/internal/**` API; it is never
+logged. `FORWARD_CALLER` passes the MCP caller's own `Authorization` header to the API, so the API
+checks the caller itself: only use it with APIs that trust the same identity provider, since the
+caller's token is shown to them. OAuth2 client-credentials tokens are kept in memory only.
+
 ## Baton Keycloak realm example
 
 `deploy/compose/keycloak/realm-baton.json` is a working realm `baton`:

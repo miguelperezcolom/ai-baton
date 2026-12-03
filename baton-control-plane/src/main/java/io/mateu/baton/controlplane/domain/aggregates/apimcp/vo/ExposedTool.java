@@ -13,22 +13,29 @@ import java.util.List;
  * never called — exactly the lesson the RAG catalogue already carries about a source's description.
  * An operationId copied out of a spec is not a description.
  *
+ * <p>{@code exposed} says whether it is offered. An API is imported whole, and most of its
+ * operations are usually not things an agent should do: they stay listed, not offered, until
+ * someone decides otherwise. Only an exposed one needs a description.
+ *
  * <p>{@code requiredRoles} are checked where the call is made, not here. An empty list means the
  * tool is offered to anyone the agent is offered to; a non-empty one narrows it further. Recording
  * them on the catalogue entry is what lets one API be exposed with different reach to different
  * agents without cataloguing it twice.
  */
 public record ExposedTool(String operation, String toolName, String description,
-                          List<String> requiredRoles) {
+                          List<String> requiredRoles, Boolean exposed) {
 
     public ExposedTool {
+        // Absent in rows written before operations could be imported without being offered:
+        // everything listed then was offered.
+        exposed = exposed == null || exposed;
         if (operation == null || operation.isBlank()) {
             throw new IllegalArgumentException("A tool must name the operation it calls");
         }
         if (toolName == null || toolName.isBlank()) {
             throw new IllegalArgumentException("A tool needs a name: " + operation);
         }
-        if (description == null || description.isBlank()) {
+        if (exposed && (description == null || description.isBlank())) {
             // Refused rather than defaulted to the operation id. A tool the model never calls is
             // indistinguishable from one that does not exist, and far harder to notice.
             throw new IllegalArgumentException(

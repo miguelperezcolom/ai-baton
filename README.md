@@ -5,14 +5,16 @@ APIs, RAG sources and agents in one control plane, and Baton runs the agents: in
 or as a step of a business process in [EventConductor](https://github.com/miguelperezcolom/eventconductor).
 
 - **Catalogues.** Models (Anthropic, OpenAI, any OpenAI-compatible server such as Ollama or vLLM),
-  MCP servers, OpenAPI services exposed as MCP tools, pgvector RAG sources, agents, routes and
+  MCP servers, REST (OpenAPI) and SOAP (WSDL) services exposed as MCP tools, pgvector RAG sources, agents, routes and
   token budgets. You edit them in a web console built with [Mateu](https://github.com/miguelperezcolom/mateu),
   or keep them as YAML in Git (GitOps).
 - **Agent runtime.** Each request is resolved to an agent through the routes. The agent gets its
   model, tools, RAG sources and peer agents, with input/output guardrails and budgets applied.
   Answers stream to the console's chat panel, and agents call each other over A2A.
-- **APIs as MCP.** Point Baton at an OpenAPI document, pick the operations, and any MCP client can
-  call them as tools. Each tool can be restricted to roles.
+- **APIs as MCP.** Point Baton at an OpenAPI document or a WSDL (by URL, pasted or uploaded), tick
+  the operations to offer, and any MCP client can call them as tools. Bearer, API key, basic,
+  OAuth2 client credentials, the caller's own token or WS-Security; each tool can be restricted to
+  roles.
 - **Workflows.** Agents with an output schema are published to EventConductor's `AGENT` step and run
   by a durable worker. The process gets JSON it can branch on.
 - **Secure by default.** OIDC sign-in, role checks in every service, encrypted credentials, and a

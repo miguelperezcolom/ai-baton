@@ -1,5 +1,6 @@
 package io.mateu.baton.controlplane.application.out.query.dto;
 
+import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiAuth;
 import io.mateu.baton.controlplane.domain.aggregates.apimcp.vo.ApiKind;
 
 import java.time.LocalDateTime;
@@ -17,6 +18,8 @@ public record ApiMcpDto(
         ApiKind kind,
         String baseUrl,
         String specUrl,
+        String specContent,
+        ApiAuth auth,
         boolean credentialSet,
         List<ExposedToolDto> tools,
         String description,
@@ -24,6 +27,6 @@ public record ApiMcpDto(
         LocalDateTime created) {
 
     public record ExposedToolDto(String operation, String toolName, String description,
-                                 List<String> requiredRoles) {
+                                 List<String> requiredRoles, boolean exposed) {
     }
 }

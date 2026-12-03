@@ -32,5 +32,11 @@ public record Endpoint(String value) {
             throw new IllegalArgumentException("Only http and https are supported: " + value);
         }
     }
+
+    /** For the URLs that are optional: blank means "not given", anything else must be valid. */
+    public static Endpoint ofNullable(String value) {
+        return value == null || value.isBlank() ? null : new Endpoint(value.trim());
+    }
+
     @Override public String toString() { return value; }
 }

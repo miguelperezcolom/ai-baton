@@ -32,8 +32,8 @@ enabled flag: a disabled entry stays in the catalogue but is left out of what th
 - **Models** (LLMs): a provider, a model id, sampling options and an encrypted API key. Also used
   as embedding models for RAG sources.
 - **MCP servers**: MCP servers that someone else runs, whose tools an agent may use.
-- **APIs as MCP**: an existing REST API with an OpenAPI document, of which you pick operations to
-  offer as tools. `baton-api-mcp` serves them.
+- **APIs as MCP**: an existing REST API (OpenAPI) or SOAP service (WSDL), of which you pick
+  operations to offer as tools, and how Baton authenticates to it. `baton-api-mcp` serves them.
 - **RAG sources**: a vector store collection and the embedding model it was embedded with.
 - **Agents**: a system prompt, one model, MCP servers, RAG sources and peer agents it may call
   over A2A.

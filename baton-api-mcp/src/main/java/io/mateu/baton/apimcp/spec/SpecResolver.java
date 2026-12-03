@@ -1,5 +1,9 @@
 package io.mateu.baton.apimcp.spec;
 
+import io.mateu.baton.apimcp.catalogue.CataloguedApi;
+import io.mateu.baton.commons.wsdl.WsdlDocument;
+import io.mateu.baton.commons.wsdl.WsdlException;
+import io.mateu.baton.commons.wsdl.WsdlParser;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
@@ -10,6 +14,11 @@ import io.swagger.v3.parser.core.models.ParseOptions;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,30 +56,92 @@ public class SpecResolver {
      *         plainly because an operator composed the entry that names it
      */
     public ResolvedSpec resolve(String specUrl) {
-        return cache.computeIfAbsent(specUrl, SpecResolver::parse);
+        return cache.computeIfAbsent(specUrl, url -> parse(url, null));
+    }
+
+    /** An API's OpenAPI document, pasted into the catalogue or fetched from its URL. */
+    public ResolvedSpec resolve(CataloguedApi api) {
+        return cache.computeIfAbsent(api.specKey(), key -> parse(api.specUrl(), api.specContent()));
+    }
+
+    /** An API's WSDL, pasted into the catalogue or fetched from its URL with what it imports. */
+    public WsdlDocument resolveWsdl(CataloguedApi api) {
+        return wsdlCache.computeIfAbsent(api.specKey(), key -> {
+            var pasted = api.specContent() != null && !api.specContent().isBlank();
+            var content = pasted ? api.specContent() : fetch(api.specUrl());
+            var base = api.specUrl() == null || api.specUrl().isBlank() ? null : URI.create(api.specUrl());
+            try {
+                var wsdl = WsdlParser.parse(content, base, uri -> fetch(uri.toString()));
+                log.info("Read {} SOAP operation(s) from {}", wsdl.operations().size(),
+                        pasted ? "the pasted WSDL" : api.specUrl());
+                return wsdl;
+            } catch (WsdlException e) {
+                throw new SpecUnreadableException(e.getMessage());
+            }
+        });
     }
 
     /** Drops a cached document, so the next resolve re-reads it. */
-    public void forget(String specUrl) {
-        cache.remove(specUrl);
+    public void forget(String specKey) {
+        if (specKey != null) {
+            cache.remove(specKey);
+            wsdlCache.remove(specKey);
+        }
     }
 
-    private static ResolvedSpec parse(String specUrl) {
+    private final Map<String, WsdlDocument> wsdlCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final HttpClient HTTP = HttpClient.newBuilder()
+            // HTTP/1.1: an h2c upgrade on plain http makes some servers (old IIS among them) hang up.
+            .version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
+
+    private static String fetch(String url) {
+        if (url == null || url.isBlank()) {
+            throw new SpecUnreadableException("The entry has neither a document nor its URL");
+        }
+        try {
+            var uri = URI.create(url);
+            if ("file".equals(uri.getScheme())) {
+                return java.nio.file.Files.readString(java.nio.file.Path.of(uri));
+            }
+            var response = HTTP.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20))
+                    .GET().build(), HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() / 100 != 2) {
+                throw new SpecUnreadableException(url + " answered HTTP " + response.statusCode());
+            }
+            return response.body();
+        } catch (SpecUnreadableException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new SpecUnreadableException("Interrupted while fetching " + url);
+        } catch (Exception e) {
+            throw new SpecUnreadableException("Could not fetch " + url + ": " + e.getMessage());
+        }
+    }
+
+    private static ResolvedSpec parse(String specUrl, String specContent) {
         var options = new ParseOptions();
         // Both, and the second is the point: an operation's parameters are usually $refs into
         // components, and a tool schema built from an unresolved ref describes nothing.
         options.setResolve(true);
         options.setResolveFully(true);
-        var result = new OpenAPIV3Parser().readLocation(specUrl, null, options);
+        var pasted = specContent != null && !specContent.isBlank();
+        var source = pasted ? "the pasted document" : "the document at " + specUrl;
+        var result = pasted
+                ? new OpenAPIV3Parser().readContents(specContent, null, options)
+                : new OpenAPIV3Parser().readLocation(specUrl, null, options);
         var openApi = result.getOpenAPI();
         if (openApi == null) {
-            throw new SpecUnreadableException("The document at " + specUrl
+            throw new SpecUnreadableException(source
                     + " could not be read as OpenAPI: "
                     + String.join("; ", result.getMessages() == null ? List.of() : result.getMessages()));
         }
         if (openApi.getPaths() == null || openApi.getPaths().isEmpty()) {
-            throw new SpecUnreadableException(
-                    "The document at " + specUrl + " declares no paths");
+            throw new SpecUnreadableException(source + " declares no paths");
         }
         var operations = new LinkedHashMap<String, ResolvedSpec.Operation>();
         openApi.getPaths().forEach((path, item) -> {
@@ -83,8 +154,36 @@ public class SpecResolver {
                 operations.put(reference, resolveOperation(method, path, item, operation));
             }
         });
-        log.info("Read {} operation(s) from {}", operations.size(), specUrl);
-        return new ResolvedSpec(Map.copyOf(operations), credentialPlacement(openApi));
+        log.info("Read {} operation(s) from {}", operations.size(), source);
+        return new ResolvedSpec(Map.copyOf(operations), credentialPlacement(openApi),
+                serverUrl(openApi, specUrl));
+    }
+
+    /**
+     * The first server the document declares, made absolute against where the document came
+     * from. Null when there is none, or when it is relative and the document was pasted.
+     */
+    static String serverUrl(OpenAPI openApi, String specUrl) {
+        if (openApi.getServers() == null || openApi.getServers().isEmpty()) {
+            return null;
+        }
+        var url = openApi.getServers().getFirst().getUrl();
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        try {
+            var uri = URI.create(url);
+            if (uri.isAbsolute()) {
+                return url;
+            }
+            if (specUrl == null || specUrl.isBlank() || specUrl.startsWith("file:")) {
+                return null;
+            }
+            return URI.create(specUrl).resolve(uri).toString();
+        } catch (IllegalArgumentException e) {
+            // A templated server ("https://{region}.example.com") is not a URL to call.
+            return null;
+        }
     }
 
     private static Operation operationOf(PathItem item, String method) {
