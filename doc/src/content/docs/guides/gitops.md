@@ -1,4 +1,7 @@
-# Baton GitOps: catalogues as YAML
+---
+title: "GitOps"
+description: "Keep the catalogues as YAML in a Git repository or a directory."
+---
 
 The Baton control plane can read its catalogues from YAML files in a GitHub repository or a local
 directory and reconcile them into the live catalogues. It is off by default
@@ -95,7 +98,7 @@ tools:
     description: Reads one order from the legacy system by its numeric id.
 ```
 
-`auth` takes the fields of the [authentication table](catalogues.md#authentication); absent means
+`auth` takes the fields of the [authentication table](/catalogues/apis-as-mcp/#authentication); absent means
 `FROM_SPEC` for REST and `NONE` for SOAP. A tool is offered unless it says `exposed: false`.
 
 If `tools` is absent, the tools already stored are left as they are. An explicit `tools: []`
@@ -136,7 +139,7 @@ enabled: true
 ```
 
 An agent may also have an `outputSchema` (a JSON Schema object), which publishes it to
-EventConductor workflows. See `eventconductor.md`.
+EventConductor workflows. See [EventConductor](/guides/eventconductor/).
 
 ## Baton GitOps budget and route examples
 
@@ -257,7 +260,7 @@ sync logs one summary line with created, updated, deleted, skipped and failed co
 
 ## Baton GitOps and the first-start seed
 
-The first-start seed (see `quickstart.md`) also runs with GitOps on, when the catalogues are
+The first-start seed (see [Quickstart](/guides/quickstart/)) also runs with GitOps on, when the catalogues are
 empty, and runs before the startup sync. What it creates (`default-llm`, `embeddings`,
 `baton-docs`, `assistant`) is console-owned, so a repository file with one of those ids is skipped.
 Set `BATON_SEED_ENABLED=false` when the repository should own everything.

@@ -1,4 +1,7 @@
-# Baton security
+---
+title: "Security"
+description: "Sign-in, roles, the service token, tool authorization and a production checklist."
+---
 
 Baton has no gateway that checks tokens on behalf of the services. Each service verifies what it
 receives: the control plane verifies console tokens and the service token, the agent runtime
@@ -116,7 +119,7 @@ service, so keep it on an internal network or behind your own authentication.
 ### Credentials to the APIs themselves
 
 How `baton-api-mcp` authenticates to each API is set per entry (see
-[Catalogues](catalogues.md#authentication)). Its one secret is stored encrypted in the control
+[Catalogues](/catalogues/apis-as-mcp/#authentication)). Its one secret is stored encrypted in the control
 plane and reaches `baton-api-mcp` over the service-token-protected `/internal/**` API; it is never
 logged. `FORWARD_CALLER` passes the MCP caller's own `Authorization` header to the API, so the API
 checks the caller itself: only use it with APIs that trust the same identity provider, since the

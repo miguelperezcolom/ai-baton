@@ -1,0 +1,4 @@
+# Netlify configuration for the Baton documentation site (Astro + Starlight).
+# Pins only the Node.js version; the site is deployed by .github/workflows/docs.yml.
+[build.environment]
+  NODE_VERSION = "22"

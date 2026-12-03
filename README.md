@@ -61,7 +61,7 @@ curl -X POST http://localhost:8105/workflow/api/processes -H 'Content-Type: appl
        "customer":"Acme Corp","subject":"Cannot log in","body":"None of our users can log in since 8am. We cannot work at all."}}'
 ```
 
-See [docs/eventconductor.md](docs/eventconductor.md).
+See [EventConductor](doc/src/content/docs/guides/eventconductor.md).
 
 ## Architecture
 
@@ -77,14 +77,23 @@ models.
 
 ## Documentation
 
-- [Overview](docs/overview.md)
-- [Quickstart](docs/quickstart.md)
-- [Catalogues](docs/catalogues.md)
-- [Routing, guardrails and budgets](docs/routing-guardrails-budgets.md)
-- [GitOps](docs/gitops.md)
-- [Security](docs/security.md)
-- [EventConductor](docs/eventconductor.md)
-- [Configuration reference](docs/configuration.md)
+The documentation is an Astro Starlight site in [`doc/`](doc). Run it locally:
+
+```bash
+cd doc && npm install && npm run dev
+```
+
+Start with:
+
+- [Introduction](doc/src/content/docs/guides/introduction.md) and [Architecture](doc/src/content/docs/guides/architecture.md)
+- [Quickstart](doc/src/content/docs/guides/quickstart.md) and [a tour of the console](doc/src/content/docs/guides/console.md)
+- Tutorials: [your first agent](doc/src/content/docs/tutorials/first-agent.md), [a REST API as tools](doc/src/content/docs/tutorials/rest-api-as-tools.md), [a SOAP service as tools](doc/src/content/docs/tutorials/soap-service-as-tools.md), [a knowledge base](doc/src/content/docs/tutorials/knowledge-base.md)
+- [Catalogues](doc/src/content/docs/catalogues/index.md)
+- Guides: [routing, guardrails and budgets](doc/src/content/docs/guides/routing-guardrails-budgets.md), [GitOps](doc/src/content/docs/guides/gitops.md), [security](doc/src/content/docs/guides/security.md), [EventConductor](doc/src/content/docs/guides/eventconductor.md)
+- Reference: [configuration](doc/src/content/docs/reference/configuration.md), [HTTP API](doc/src/content/docs/reference/http-api.md), [troubleshooting](doc/src/content/docs/reference/troubleshooting.md)
+
+The same pages are bundled into the control plane and seeded into the `baton-docs` RAG source, so
+the default assistant can answer questions about Baton.
 
 ## Building
 
