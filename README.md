@@ -13,8 +13,8 @@ or as a step of a business process in [EventConductor](https://github.com/miguel
   Answers stream to the console's chat panel, and agents call each other over A2A.
 - **APIs as MCP.** Point Baton at an OpenAPI document or a WSDL (by URL, pasted or uploaded), tick
   the operations to offer, and any MCP client can call them as tools. Bearer, API key, basic,
-  OAuth2 client credentials, the caller's own token or WS-Security; each tool can be restricted to
-  roles.
+  OAuth2 client credentials, the caller's own token (as it came or exchanged for the API's
+  audience, RFC 8693) or WS-Security; each tool can be restricted to roles.
 - **Workflows.** Agents with an output schema are published to EventConductor's `AGENT` step and run
   by a durable worker. The process gets JSON it can branch on.
 - **Flows.** Automations drawn in the console (EventConductor's graph editor) or kept in GitOps:
@@ -84,6 +84,8 @@ provider, PostgreSQL with pgvector stores the catalogues and the RAG vectors, an
 models.
 
 ## Documentation
+
+Published at **https://baton.mateu.io**, built from these files:
 
 - [Overview](docs/overview.md)
 - [Quickstart](docs/quickstart.md)

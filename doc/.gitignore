@@ -1,0 +1,9 @@
+# build output
+dist/
+# generated types
+.astro/
+# dependencies
+node_modules/
+# Generated from ../docs by scripts/sync-docs.mjs; index.mdx is the only page kept here.
+src/content/docs/*
+!src/content/docs/index.mdx

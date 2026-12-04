@@ -114,6 +114,15 @@ all; tools without roles still are. Tools without roles can be called by anyone 
 service, so keep it on an internal network or behind your own authentication.
 
 
+### Credentials to the APIs themselves
+
+How `baton-api-mcp` authenticates to each API is set per entry (see
+[Catalogues](catalogues.md#authentication)). Its one secret is stored encrypted in the control
+plane and reaches `baton-api-mcp` over the service-token-protected `/internal/**` API; it is never
+logged. `FORWARD_CALLER` passes the MCP caller's own `Authorization` header to the API, so the API
+checks the caller itself: only use it with APIs that trust the same identity provider, since the
+caller's token is shown to them. OAuth2 client-credentials tokens are kept in memory only.
+
 ## Baton token exchange
 
 Forwarding a person's token as it came lets the receiver check who is calling, but also lets it
@@ -162,15 +171,6 @@ user and realm roles, and `azp` the exchanging client.
 
 Runs started from the console record who started them (`flow_run`, and the process variable
 `batonStartedBy`); see "Running a Baton flow" in [flows.md](flows.md).
-
-### Credentials to the APIs themselves
-
-How `baton-api-mcp` authenticates to each API is set per entry (see
-[Catalogues](catalogues.md#authentication)). Its one secret is stored encrypted in the control
-plane and reaches `baton-api-mcp` over the service-token-protected `/internal/**` API; it is never
-logged. `FORWARD_CALLER` passes the MCP caller's own `Authorization` header to the API, so the API
-checks the caller itself: only use it with APIs that trust the same identity provider, since the
-caller's token is shown to them. OAuth2 client-credentials tokens are kept in memory only.
 
 ## Baton Keycloak realm example
 
