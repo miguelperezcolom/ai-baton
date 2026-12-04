@@ -14,6 +14,7 @@ import io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpTransport;
 import io.mateu.uidl.annotations.Action;
 import io.mateu.uidl.annotations.Toolbar;
 import io.mateu.uidl.annotations.Help;
+import io.mateu.uidl.annotations.Hidden;
 import io.mateu.uidl.annotations.HiddenInCreate;
 import io.mateu.uidl.annotations.HiddenInList;
 import io.mateu.uidl.annotations.Multiline;
@@ -62,6 +63,19 @@ public class McpViewModel implements CatalogueEditor<McpDto> {
             + "server declares them at connection time and they change without this being told.")
     String description;
 
+    @Section("Caller's token")
+    @Help("What this server receives of the token of the person the agent acts for. Forward: the "
+            + "token as it came (the server can check who calls, and could reuse the token "
+            + "anywhere else that accepts it). Exchange: a token the identity provider issues for "
+            + "this server only (RFC 8693), still the same person. None: no token.")
+    io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken.Mode callerToken =
+            io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken.Mode.FORWARD;
+
+    @HiddenInList
+    @Hidden("state.callerToken != 'EXCHANGE'")
+    @Help("Who the exchanged token is for: in Keycloak, this server's client id")
+    String tokenAudience;
+
     @Section("Status")
     boolean enabled;
 
@@ -77,12 +91,12 @@ public class McpViewModel implements CatalogueEditor<McpDto> {
 
     public String create(HttpRequest httpRequest) {
         return createMcpUseCase.handle(new CreateMcpCommand(newId, name, url, transport,
-                timeoutSeconds, description));
+                timeoutSeconds, description, callerToken == null ? null : callerToken.name(), tokenAudience));
     }
 
     public void save(HttpRequest httpRequest) {
         updateMcpUseCase.handle(new UpdateMcpCommand(id, name, url, transport, timeoutSeconds,
-                description, enabled));
+                description, enabled, callerToken == null ? null : callerToken.name(), tokenAudience));
     }
 
     /**
@@ -114,6 +128,9 @@ public class McpViewModel implements CatalogueEditor<McpDto> {
         timeoutSeconds = dto.timeoutSeconds();
         description = dto.description();
         enabled = dto.enabled();
+        callerToken = io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken.of(
+                dto.callerToken(), dto.tokenAudience()).mode();
+        tokenAudience = dto.tokenAudience();
         lastProbe = null;
         return this;
     }

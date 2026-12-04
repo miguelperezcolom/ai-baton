@@ -43,6 +43,8 @@ name: CRM
 url: http://crm:8108
 transport: SSE               # SSE or STREAMABLE_HTTP
 timeoutSeconds: 60
+callerToken: EXCHANGE        # FORWARD (default), EXCHANGE or NONE
+tokenAudience: crm-mcp       # EXCHANGE: who the exchanged token is for
 description: Customers, contracts and open tickets.
 ```
 

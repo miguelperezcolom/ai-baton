@@ -109,7 +109,7 @@ workflow:
     auth:
       baton-flows:
         type: oauth2-client-credentials
-        token-uri: http://keycloak:8080/realms/baton/protocol/openid-connect/token
+        token-uri: http://keycloak:8180/realms/baton/protocol/openid-connect/token
         client-id: eventconductor-flows
         client-secret: "${BATON_FLOWS_CLIENT_SECRET}"
 ```

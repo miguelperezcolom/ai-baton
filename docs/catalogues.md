@@ -65,6 +65,8 @@ for its tools each time it connects.
 | `transport` | `SSE` or `STREAMABLE_HTTP`. |
 | `timeoutSeconds` | Default 60. |
 | `description` | For people reading the catalogue. |
+| `callerToken` | What the server receives of the caller's token: `FORWARD` (default, the token as it came), `EXCHANGE` (a token exchanged for `tokenAudience` only, RFC 8693) or `NONE`. See "Token exchange" in [security.md](security.md). |
+| `tokenAudience` | `EXCHANGE`: who the exchanged token is for (in Keycloak, the server's client id). |
 
 "Test connection" probes that endpoint with a `GET`.
 
@@ -72,9 +74,10 @@ How each runtime connects:
 
 - The chat agent runtime opens a new connection to every MCP server for every prompt, with the
   entry's transport and endpoint, a 5-second connect timeout and `timeoutSeconds` as the request
-  timeout. It forwards the caller's
-  `Authorization` header, so the server can apply its own authorization. A server that does not
-  connect is skipped and the agent answers with fewer tools.
+  timeout. It sends the caller's token as `callerToken` says: as it came, exchanged for the
+  server's audience, or not at all, so the server can apply its own authorization. A server that
+  does not connect, or whose token cannot be exchanged, is skipped and the agent answers with fewer
+  tools.
 - The workflow worker uses the entry's transport, endpoint and `timeoutSeconds` too. It authenticates
   with its own client-credentials token.
 
@@ -124,6 +127,7 @@ one of the roles.
 | `BASIC` | `Authorization: Basic base64(username:secret)` | `username` | the password |
 | `OAUTH2_CLIENT_CREDENTIALS` | A token from the token endpoint (client credentials grant), as `Authorization: Bearer`. Cached until 30 s before it expires, and fetched again once if the API answers 401. | `tokenUrl`, `clientId`, `scope` (optional) | the client secret |
 | `FORWARD_CALLER` | The `Authorization` header the MCP client sent to `baton-api-mcp`, passed on as it is. A call without one is refused. Use it when the API trusts the same identity provider as Baton. | | |
+| `TOKEN_EXCHANGE` | The caller's token exchanged at the token endpoint (RFC 8693, as client `clientId`) for one meant for `audience` only, as `Authorization: Bearer`: the API sees the same person, and the token is useless anywhere else. Cached per caller until 30 s before it expires. A call without a caller token is refused. | `tokenUrl`, `clientId`, `audience`, `scope` (optional) | the client secret |
 | `WS_SECURITY` (SOAP only) | A WS-Security `UsernameToken` (password text) in the SOAP header. | `username` | the password |
 
 Only the secret is encrypted; the other fields are plain configuration.

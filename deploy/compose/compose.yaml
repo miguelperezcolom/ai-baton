@@ -109,6 +109,12 @@ services:
       <<: *baton-common
       BATON_CONTROL_PLANE_URL: http://control-plane:8110
       BATON_AGENT_URL: http://agent:8095
+      # For MCP servers set to exchange the caller's token (RFC 8693): the Keycloak client the
+      # agent exchanges as. Keycloak is reached inside the network; the tokens it issues still say
+      # iss localhost:8180 (KC_HOSTNAME).
+      BATON_TOKEN_EXCHANGE_TOKEN_URL: http://keycloak:8180/realms/baton/protocol/openid-connect/token
+      BATON_TOKEN_EXCHANGE_CLIENT_ID: baton-agent
+      BATON_TOKEN_EXCHANGE_CLIENT_SECRET: ${BATON_AGENT_EXCHANGE_SECRET:-dev-baton-agent-secret}
 
   api-mcp:
     build:

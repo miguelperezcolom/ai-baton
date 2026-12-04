@@ -67,10 +67,19 @@ public class PerRequestMcpClientFactory {
     private final ExecutorService executor;
     private final ObservationRegistry observationRegistry;
     private final TraceHeaders traceHeaders;
+    private final CallerTokens callerTokens;
 
+    /** Forwarding the caller's token to every server, as the catalogue's default does. */
     public PerRequestMcpClientFactory(ObservationRegistry observationRegistry, TraceHeaders traceHeaders) {
+        this(observationRegistry, traceHeaders, CallerTokens.forwardOnly());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PerRequestMcpClientFactory(ObservationRegistry observationRegistry, TraceHeaders traceHeaders,
+                                      CallerTokens callerTokens) {
         this.observationRegistry = observationRegistry;
         this.traceHeaders = traceHeaders;
+        this.callerTokens = callerTokens;
         this.executor = Executors.newCachedThreadPool(r -> {
             Thread t = new Thread(r, "mcp-tool-executor");
             t.setDaemon(true);
@@ -202,9 +211,12 @@ public class PerRequestMcpClientFactory {
                 .httpRequestCustomizer(customizer).build();
     }
 
-    private McpConnection connectToServer(AgentConfig.Mcp server, String authorizationHeader) {
+    private McpConnection connectToServer(AgentConfig.Mcp server, String callerAuthorization) {
         var url = server.url();
         try {
+            // What this server is given of the caller's token: as it came, exchanged for this
+            // server only, or nothing — the catalogue says which (CallerTokens).
+            var authorizationHeader = callerTokens.forServer(server, callerAuthorization);
             boolean forwardToken = authorizationHeader != null && !authorizationHeader.isBlank();
             // The customizer sees every request the transport makes — the SSE stream and each
             // message POST. Two things ride on it: the caller's token, for a server that enforces

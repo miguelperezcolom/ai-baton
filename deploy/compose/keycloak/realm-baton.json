@@ -25,7 +25,41 @@
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:8480/*##http://localhost:8110/*"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "baton-agent audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.client.audience": "baton-agent", "access.token.claim": "true", "id.token.claim": "false"}
+        },
+        {
+          "name": "baton-api-mcp audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.client.audience": "baton-api-mcp", "access.token.claim": "true", "id.token.claim": "false"}
+        }
+      ]
+    },
+    {
+      "clientId": "baton-agent",
+      "name": "Baton agent runtime: exchanges a person's token for one an MCP server alone accepts",
+      "publicClient": false,
+      "secret": "dev-baton-agent-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {"standard.token.exchange.enabled": "true"}
+    },
+    {
+      "clientId": "baton-api-mcp",
+      "name": "Baton api-mcp: exchanges a caller's token for one an API alone accepts (TOKEN_EXCHANGE)",
+      "publicClient": false,
+      "secret": "dev-baton-api-mcp-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {"standard.token.exchange.enabled": "true"}
     },
     {
       "clientId": "workflow-agent-executor",

@@ -23,10 +23,13 @@ public class CreateMcpUseCase {
         if (repository.existsById(id)) {
             throw new IllegalArgumentException("An MCP server with id '" + command.id() + "' already exists");
         }
-        repository.save(Mcp.of(id, new Name(command.name()), new Endpoint(command.url()),
+        var mcp = Mcp.of(id, new Name(command.name()), new Endpoint(command.url()),
                 command.transport(),
                 command.timeoutSeconds() == null ? null : Duration.ofSeconds(command.timeoutSeconds()),
-                command.description()));
+                command.description());
+        mcp.callerToken(io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken.of(
+                command.callerToken(), command.tokenAudience()));
+        repository.save(mcp);
         return id.value();
     }
 }

@@ -31,7 +31,16 @@ public record AgentConfig(
                       Double temperature, Integer maxTokens, String apiKey) {
     }
 
-    public record Mcp(String id, String name, String url, String transport, long timeoutSeconds) {
+    /**
+     * {@code callerToken}: FORWARD (default), EXCHANGE or NONE — what the server receives of the
+     * caller's token (see CallerTokens); {@code tokenAudience}: who an exchanged one is for.
+     */
+    public record Mcp(String id, String name, String url, String transport, long timeoutSeconds,
+                      String callerToken, String tokenAudience) {
+
+        public Mcp(String id, String name, String url, String transport, long timeoutSeconds) {
+            this(id, name, url, transport, timeoutSeconds, null, null);
+        }
     }
 
     /** {@code description} becomes the tool description the model reads. See RagToolFactory. */

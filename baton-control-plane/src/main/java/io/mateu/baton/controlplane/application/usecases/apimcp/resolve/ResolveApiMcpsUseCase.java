@@ -54,7 +54,7 @@ public class ResolveApiMcpsUseCase {
      * {@link ResolvedApiMcp#secret()}; nothing here is secret.
      */
     public record ResolvedAuth(String type, String username, String keyName, String keyIn,
-                               String tokenUrl, String clientId, String scope) {
+                               String tokenUrl, String clientId, String scope, String audience) {
     }
 
     /**
@@ -138,6 +138,6 @@ public class ResolveApiMcpsUseCase {
         var auth = api.getAuth();
         return new ResolvedAuth(auth.type().name(), auth.username(), auth.keyName(),
                 auth.keyIn() == null ? null : auth.keyIn().name(), auth.tokenUrl(), auth.clientId(),
-                auth.scope());
+                auth.scope(), auth.audience());
     }
 }

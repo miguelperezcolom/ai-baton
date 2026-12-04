@@ -3,6 +3,7 @@ package io.mateu.baton.apimcp.call;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.mateu.baton.apimcp.catalogue.CataloguedApi;
 import io.mateu.baton.apimcp.spec.ResolvedSpec;
+import io.mateu.baton.commons.security.TokenExchanger;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -43,6 +44,7 @@ public class Authenticator {
     private final ObjectMapper json = new ObjectMapper();
     private final Map<Integer, Token> tokens = new ConcurrentHashMap<>();
     private final Clock clock;
+    private final TokenExchanger exchanger = new TokenExchanger();
 
     public Authenticator() {
         this(Clock.systemUTC());
@@ -90,6 +92,15 @@ public class Authenticator {
                     secret == null ? "" : secret);
             case "OAUTH2_CLIENT_CREDENTIALS" ->
                     Credentials.header("Authorization", "Bearer " + clientCredentialsToken(api));
+            case "TOKEN_EXCHANGE" -> {
+                try {
+                    yield Credentials.header("Authorization", exchanger.exchange(
+                            new TokenExchanger.Client(auth.tokenUrl(), auth.clientId(), secret),
+                            callerAuthorization, auth.audience(), auth.scope()));
+                } catch (TokenExchanger.ExchangeException e) {
+                    throw new AuthenticationException(e.getMessage());
+                }
+            }
             case "FORWARD_CALLER" -> {
                 if (callerAuthorization == null || callerAuthorization.isBlank()) {
                     throw new AuthenticationException("This API is called with the caller's own "

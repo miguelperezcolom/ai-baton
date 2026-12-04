@@ -282,13 +282,14 @@ public class ReconcileCatalogueUseCase {
             var name = orId(m.name(), m.id());
             if (exists) {
                 updateMcp.handle(new UpdateMcpCommand(m.id(), name, m.url(), m.transport(),
-                        m.timeoutSeconds(), m.description(), enabled(m.enabled())));
+                        m.timeoutSeconds(), m.description(), enabled(m.enabled()), m.callerToken(),
+                        m.tokenAudience()));
             } else {
                 createMcp.handle(new CreateMcpCommand(m.id(), name, m.url(), m.transport(),
-                        m.timeoutSeconds(), m.description()));
+                        m.timeoutSeconds(), m.description(), m.callerToken(), m.tokenAudience()));
                 if (!enabled(m.enabled())) {
                     updateMcp.handle(new UpdateMcpCommand(m.id(), name, m.url(), m.transport(),
-                            m.timeoutSeconds(), m.description(), false));
+                            m.timeoutSeconds(), m.description(), false, m.callerToken(), m.tokenAudience()));
                 }
             }
         });
@@ -356,7 +357,7 @@ public class ReconcileCatalogueUseCase {
     private static ApiAuth apiAuth(ApiMcpManifest m) {
         var a = m.auth();
         return a == null ? null : new ApiAuth(a.type(), a.username(), a.keyName(), a.keyIn(),
-                a.tokenUrl(), a.clientId(), a.scope());
+                a.tokenUrl(), a.clientId(), a.scope(), a.audience());
     }
 
     private void upsertRag(RagManifest m, Report report) {
