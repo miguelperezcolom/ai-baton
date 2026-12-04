@@ -43,6 +43,10 @@ public class BatonConsole {
     @Menu
     AgentCrudOrchestrator agents;
 
+    /** Automations: triggers, agents and API operations, run durably by EventConductor. */
+    @Menu
+    io.mateu.baton.controlplane.infra.in.ui.pages.flow.FlowCrudOrchestrator flows;
+
     @Menu
     RouteCrudOrchestrator routes;
 

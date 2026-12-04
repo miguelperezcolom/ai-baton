@@ -48,6 +48,7 @@
         <lombok.version>1.18.44</lombok.version>
         <nimbus-jose-jwt.version>10.5</nimbus-jose-jwt.version>
         <json-schema-validator.version>3.0.1</json-schema-validator.version>
+        <jgit.version>7.8.1.202611041320-r</jgit.version>
         <swagger-parser.version>2.1.33</swagger-parser.version>
         <!-- The MCP Java SDK Spring AI ${spring-ai.version} is built against. -->
         <mcp.version>2.0.0</mcp.version>
@@ -81,6 +82,11 @@
                 <groupId>com.networknt</groupId>
                 <artifactId>json-schema-validator</artifactId>
                 <version>${json-schema-validator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.jgit</groupId>
+                <artifactId>org.eclipse.jgit</artifactId>
+                <version>${jgit.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

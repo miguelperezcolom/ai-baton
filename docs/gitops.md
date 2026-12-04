@@ -7,7 +7,7 @@ directory and reconcile them into the live catalogues. It is off by default
 ## Baton GitOps file format
 
 One entry per file. Every file has a top-level `kind` that says which catalogue it belongs to:
-`llm`, `mcp`, `apimcp`, `rag`, `agent`, `budget` or `route`. Files must end in `.yaml` or `.yml`;
+`llm`, `mcp`, `apimcp`, `rag`, `agent`, `budget`, `route` or `flow`. Files must end in `.yaml` or `.yml`;
 subdirectories are read too. The other fields are the entry's.
 
 Common rules:
@@ -164,6 +164,39 @@ targetAgent: support-agent
 inputGuardrails: [pii-guard]
 outputGuardrails: []
 guardrailFailure: CLOSED     # CLOSED (default) or OPEN
+```
+
+## Baton GitOps flow example
+
+A flow (see [flows.md](flows.md)) carries an EventConductor workflow definition, inline as YAML or
+as a string. Its `id` and `name` are the flow's.
+
+```yaml
+kind: flow
+id: morning-report
+name: Morning report
+description: Every weekday at 8, the report agent writes the summary.
+enabled: true
+definition:
+  cronExpression: "0 0 8 * * MON-FRI"
+  steps:
+    - id: start
+      type: START
+      name: Start
+    - id: report
+      type: AGENT
+      name: Write the report
+      preconditionStepId: start
+      retries: 0
+      agent:
+        ref: daily-report
+        taskPrompt: Summarise yesterday's tickets.
+        input: {}
+        outputVariable: report
+    - id: end
+      type: END
+      name: Done
+      preconditionStepId: report
 ```
 
 ## Secrets in Baton GitOps
