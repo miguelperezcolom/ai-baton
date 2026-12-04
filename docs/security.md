@@ -113,6 +113,19 @@ all; tools without roles still are. Tools without roles can be called by anyone 
 service, so keep it on an internal network or behind your own authentication.
 
 
+## Baton operations gateway authorization
+
+`POST /ops/{api}/{tool}` on `baton-api-mcp` is how flows call catalogued operations. A call needs:
+
+- a verified token with the role `BATON_OPS_REQUIRED_ROLE` (default `flow-runner`), and one of the
+  tool's `requiredRoles` when it has any; with no token verification configured every call is 503;
+- the header `X-Baton-Flow` naming an enabled Baton flow whose saved definition calls that very
+  operation (Baton stamps it on publication; see "Which operations a flow may call" in
+  [flows.md](flows.md)). `BATON_OPS_FLOW_GRANTS_ENABLED=false` turns this check off.
+
+Runs started from the console record who started them (`flow_run`, and the process variable
+`batonStartedBy`); see "Running a Baton flow" in [flows.md](flows.md).
+
 ### Credentials to the APIs themselves
 
 How `baton-api-mcp` authenticates to each API is set per entry (see

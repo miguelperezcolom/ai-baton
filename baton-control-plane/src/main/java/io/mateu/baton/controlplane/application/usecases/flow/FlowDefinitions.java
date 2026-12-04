@@ -88,6 +88,7 @@ public class FlowDefinitions {
             }
         });
         validate(ordered);
+        FlowOperations.of(ordered);
         try {
             return JSON.writeValueAsString(ordered);
         } catch (Exception e) {
@@ -95,11 +96,16 @@ public class FlowDefinitions {
         }
     }
 
-    /** The definition as the YAML file it is published as. */
+    /**
+     * The definition as the YAML file it is published as: its gateway steps stamped with the flow's
+     * id (see {@link FlowOperations}), which the operations gateway checks.
+     */
     public String toYaml(String json) {
         try {
+            var definition = parse(json);
+            FlowOperations.stamp(definition, String.valueOf(definition.get("id")));
             return "# Published by Baton. Edit the flow in Baton's console or its GitOps repository, not here.\n"
-                    + YAML.writeValueAsString(JSON.readTree(json));
+                    + YAML.writeValueAsString(definition);
         } catch (Exception e) {
             throw new IllegalArgumentException("The stored definition is not JSON");
         }

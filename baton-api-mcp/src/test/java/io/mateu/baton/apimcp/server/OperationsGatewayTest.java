@@ -16,6 +16,7 @@ import io.mateu.baton.apimcp.call.ApiCaller;
 import io.mateu.baton.apimcp.call.Authenticator;
 import io.mateu.baton.apimcp.call.SoapCaller;
 import io.mateu.baton.apimcp.catalogue.CatalogueClient;
+import io.mateu.baton.apimcp.catalogue.FlowGrantsClient;
 import io.mateu.baton.apimcp.catalogue.CataloguedApi;
 import io.mateu.baton.apimcp.spec.SpecResolver;
 import io.mateu.baton.commons.security.ServiceToken;
@@ -56,6 +57,8 @@ class OperationsGatewayTest {
 
     private OperationsGateway gateway;
     private OperationsGateway unverifiedGateway;
+    private ApiMcpServers servers;
+    private TokenVerifier verifier;
 
     @BeforeEach
     void start() throws Exception {
@@ -81,9 +84,9 @@ class OperationsGatewayTest {
                         "The bookings API"));
             }
         };
-        var verifier = new TokenVerifier(new TokenVerifier.Settings("iss", "unused", null, null, null),
+        verifier = new TokenVerifier(new TokenVerifier.Settings("iss", "unused", null, null, null),
                 new ImmutableJWKSet<>(new JWKSet(KEY.toPublicJWK())));
-        var servers = new ApiMcpServers(catalogue, new SpecResolver(), new ApiCaller(), new SoapCaller(),
+        servers = new ApiMcpServers(catalogue, new SpecResolver(), new ApiCaller(), new SoapCaller(),
                 new Authenticator(), verifier);
         servers.refresh();
         gateway = new OperationsGateway(servers, verifier, "flow-runner");
@@ -98,7 +101,7 @@ class OperationsGatewayTest {
 
     @Test
     void calls_the_operation_with_the_catalogue_credential_and_returns_the_api_answer() throws Exception {
-        var response = gateway.call("bookings", "get_booking", token("flow-runner"), null,
+        var response = gateway.call("bookings", "get_booking", token("flow-runner"), null, null,
                 Map.of("id", "B-1", "verbose", true));
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
@@ -121,7 +124,7 @@ class OperationsGatewayTest {
             exchange.close();
         });
 
-        gateway.call("bookings", "get_booking", token("flow-runner"), "step-exec-42", Map.of("id", "B-9"));
+        gateway.call("bookings", "get_booking", token("flow-runner"), "step-exec-42", null, Map.of("id", "B-9"));
 
         assertThat(seenIdempotency.get()).isEqualTo("step-exec-42");
     }
@@ -131,7 +134,7 @@ class OperationsGatewayTest {
         status = 503;
         answer = "{\"message\":\"down for maintenance\"}";
 
-        var response = gateway.call("bookings", "get_booking", token("flow-runner"), null, Map.of("id", "B-1"));
+        var response = gateway.call("bookings", "get_booking", token("flow-runner"), null, null, Map.of("id", "B-1"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(503);
         var body = JSON.readTree(response.getBody());
@@ -141,27 +144,27 @@ class OperationsGatewayTest {
 
     @Test
     void refuses_a_caller_without_a_token() throws Exception {
-        assertThat(gateway.call("bookings", "get_booking", null, null, Map.of("id", "B-1"))
+        assertThat(gateway.call("bookings", "get_booking", null, null, null, Map.of("id", "B-1"))
                 .getStatusCode().value()).isEqualTo(401);
         assertThat(seenUri.get()).isNull();
     }
 
     @Test
     void refuses_a_caller_without_the_gateway_role() throws Exception {
-        assertThat(gateway.call("bookings", "get_booking", token("user"), null, Map.of("id", "B-1"))
+        assertThat(gateway.call("bookings", "get_booking", token("user"), null, null, Map.of("id", "B-1"))
                 .getStatusCode().value()).isEqualTo(403);
         assertThat(seenUri.get()).isNull();
     }
 
     @Test
     void keeps_a_tools_own_role_restriction() throws Exception {
-        var refused = gateway.call("bookings", "create_booking", token("flow-runner"), null,
+        var refused = gateway.call("bookings", "create_booking", token("flow-runner"), null, null,
                 Map.of("body", Map.of("leadName", "Ada")));
         assertThat(refused.getStatusCode().value()).isEqualTo(403);
         assertThat(seenUri.get()).isNull();
 
         status = 201;
-        var allowed = gateway.call("bookings", "create_booking", token("flow-runner", "booking-admin"), null,
+        var allowed = gateway.call("bookings", "create_booking", token("flow-runner", "booking-admin"), null, null,
                 Map.of("body", Map.of("leadName", "Ada")));
         assertThat(allowed.getStatusCode().value()).isEqualTo(201);
         assertThat(seenUri.get()).isEqualTo("POST /bookings");
@@ -169,10 +172,47 @@ class OperationsGatewayTest {
     }
 
     @Test
+    void lets_a_flow_call_only_the_operations_its_definition_calls() throws Exception {
+        var grants = new FlowGrantsClient("http://localhost:0", new ServiceToken("t"), java.time.Duration.ofSeconds(10)) {
+            @Override
+            protected Map<String, List<String>> fetch() {
+                return Map.of("hello-flow", List.of("bookings/get_booking"));
+            }
+        };
+        var perFlow = new OperationsGateway(servers, verifier, "flow-runner", grants, true);
+
+        assertThat(perFlow.call("bookings", "get_booking", token("flow-runner"), null, "hello-flow", Map.of("id", "B-1"))
+                .getStatusCode().value()).isEqualTo(200);
+        seenUri.set(null);
+        assertThat(perFlow.call("bookings", "create_booking", token("flow-runner", "booking-admin"), null, "hello-flow",
+                Map.of("body", Map.of())).getStatusCode().value()).isEqualTo(403);
+        assertThat(perFlow.call("bookings", "get_booking", token("flow-runner"), null, "other-flow", Map.of("id", "B-1"))
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(perFlow.call("bookings", "get_booking", token("flow-runner"), null, null, Map.of("id", "B-1"))
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(seenUri.get()).isNull();
+    }
+
+    @Test
+    void refuses_every_flow_when_their_operations_were_never_read() throws Exception {
+        var grants = new FlowGrantsClient("http://localhost:0", new ServiceToken("t"), java.time.Duration.ofSeconds(10)) {
+            @Override
+            protected Map<String, List<String>> fetch() {
+                throw new IllegalStateException("control plane down");
+            }
+        };
+        var perFlow = new OperationsGateway(servers, verifier, "flow-runner", grants, true);
+
+        assertThat(perFlow.call("bookings", "get_booking", token("flow-runner"), null, "hello-flow", Map.of("id", "B-1"))
+                .getStatusCode().value()).isEqualTo(403);
+        assertThat(seenUri.get()).isNull();
+    }
+
+    @Test
     void answers_404_for_an_operation_that_is_not_exposed() throws Exception {
-        assertThat(gateway.call("bookings", "delete_booking", token("flow-runner"), null, Map.of())
+        assertThat(gateway.call("bookings", "delete_booking", token("flow-runner"), null, null, Map.of())
                 .getStatusCode().value()).isEqualTo(404);
-        assertThat(gateway.call("nope", "get_booking", token("flow-runner"), null, Map.of())
+        assertThat(gateway.call("nope", "get_booking", token("flow-runner"), null, null, Map.of())
                 .getStatusCode().value()).isEqualTo(404);
     }
 
@@ -180,7 +220,7 @@ class OperationsGatewayTest {
     void answers_502_when_no_answer_came() throws Exception {
         api.stop(0);
 
-        var response = gateway.call("bookings", "get_booking", token("flow-runner"), null, Map.of("id", "B-1"));
+        var response = gateway.call("bookings", "get_booking", token("flow-runner"), null, null, Map.of("id", "B-1"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(502);
         assertThat(JSON.readTree(response.getBody()).path("status").asInt()).isZero();
@@ -188,7 +228,7 @@ class OperationsGatewayTest {
 
     @Test
     void is_off_when_tokens_cannot_be_verified() throws Exception {
-        assertThat(unverifiedGateway.call("bookings", "get_booking", "Bearer x", null, Map.of("id", "B-1"))
+        assertThat(unverifiedGateway.call("bookings", "get_booking", "Bearer x", null, null, Map.of("id", "B-1"))
                 .getStatusCode().value()).isEqualTo(503);
         assertThat(seenUri.get()).isNull();
     }

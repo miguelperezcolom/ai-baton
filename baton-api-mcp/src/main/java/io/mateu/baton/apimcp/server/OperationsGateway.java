@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.mateu.baton.commons.security.Caller;
 import io.mateu.baton.commons.security.TokenVerifier;
+import io.mateu.baton.apimcp.catalogue.FlowGrantsClient;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -39,6 +41,13 @@ import java.util.Map;
  * came (a timeout, a refused connection, a credential that could not be obtained) the status is
  * 502 and the body carries {@code "status": 0} and an {@code "error"}.
  *
+ * <p><b>Which flow is calling.</b> Baton stamps every gateway step of a flow it publishes with
+ * {@code X-Baton-Flow: <flow id>}. The call goes through only if that flow is enabled and its saved
+ * definition calls this very operation (read from the control plane, see {@link FlowGrantsClient}):
+ * a flow reaches the operations it declares and no other, and disabling it cuts it off at once.
+ * A call without the header is refused. {@code baton.api-mcp.ops.flow-grants.enabled=false} turns
+ * this check off, for workflows Baton does not publish.
+ *
  * <p>An {@code Idempotency-Key} header is passed on to the API (REST and SOAP): the engine sends the
  * same one on every retry of a step, and only the API can tell a repeat.
  */
@@ -48,17 +57,29 @@ import java.util.Map;
 public class OperationsGateway {
 
     static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+    static final String FLOW_HEADER = "X-Baton-Flow";
 
     private final ApiMcpServers servers;
     private final TokenVerifier tokens;
     private final String requiredRole;
+    /** Null when the per-flow check is off. */
+    private final FlowGrantsClient flowGrants;
     private final ObjectMapper json = new ObjectMapper();
 
+    @Autowired
     public OperationsGateway(ApiMcpServers servers, TokenVerifier tokens,
-                             @Value("${baton.api-mcp.ops.required-role:flow-runner}") String requiredRole) {
+                             @Value("${baton.api-mcp.ops.required-role:flow-runner}") String requiredRole,
+                             FlowGrantsClient flowGrants,
+                             @Value("${baton.api-mcp.ops.flow-grants.enabled:true}") boolean flowGrantsEnabled) {
         this.servers = servers;
         this.tokens = tokens;
         this.requiredRole = requiredRole;
+        this.flowGrants = flowGrantsEnabled ? flowGrants : null;
+    }
+
+    /** Without the per-flow check. */
+    OperationsGateway(ApiMcpServers servers, TokenVerifier tokens, String requiredRole) {
+        this(servers, tokens, requiredRole, null, false);
     }
 
     /** The operations this caller may call, with the input schema of each. */
@@ -90,10 +111,23 @@ public class OperationsGateway {
             @PathVariable("api") String api, @PathVariable("tool") String tool,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
             @RequestHeader(value = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+            @RequestHeader(value = FLOW_HEADER, required = false) String flowId,
             @RequestBody(required = false) Map<String, Object> arguments) {
         var check = authorize(authorization);
         if (check.refusal() != null) {
             return check.refusal();
+        }
+        if (flowGrants != null) {
+            if (flowId == null || flowId.isBlank()) {
+                return error(403, "Only a flow published by Baton may call the gateway (no " + FLOW_HEADER + ").");
+            }
+            var granted = flowGrants.operationsOf(flowId).orElse(null);
+            if (granted == null || !granted.contains(api + "/" + tool)) {
+                log.info("Gateway call to {}/{} refused for flow {}: not one of its operations", api, tool, flowId);
+                return error(403, granted == null
+                        ? "Flow '" + flowId + "' is not an enabled Baton flow."
+                        : "Flow '" + flowId + "' does not call " + api + "/" + tool + " in its saved definition.");
+            }
         }
         var operation = servers.operation(api, tool).orElse(null);
         if (operation == null) {
@@ -110,8 +144,8 @@ public class OperationsGateway {
         // the only one that can recognise a repeat.
         var outcome = operation.invoke(arguments, authorization,
                 idempotencyKey == null || idempotencyKey.isBlank() ? Map.of() : Map.of(IDEMPOTENCY_KEY, idempotencyKey));
-        log.info("Gateway call {}/{} by {} answered {}", api, tool, check.caller().username(),
-                outcome.status());
+        log.info("Gateway call {}/{} by {} for flow {} answered {}", api, tool, check.caller().username(),
+                flowId, outcome.status());
         if (outcome.status() == 0) {
             return error(502, outcome.text());
         }

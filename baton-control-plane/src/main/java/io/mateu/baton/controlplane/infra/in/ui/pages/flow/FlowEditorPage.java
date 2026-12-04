@@ -58,6 +58,7 @@ public class FlowEditorPage implements OptionsSupplier {
     final UpdateFlowUseCase updateFlow;
     final io.mateu.baton.controlplane.application.usecases.flow.ApiOperationNodes apiOperations;
     final io.mateu.baton.controlplane.application.out.flows.FlowRunner runner;
+    final io.mateu.baton.controlplane.application.usecases.flow.RunFlowUseCase runFlow;
 
     @Section("Flow")
     @Stereotype(FieldStereotype.select)
@@ -197,7 +198,7 @@ public class FlowEditorPage implements OptionsSupplier {
         if (!flow.enabled() || flow.publishedRevision() == null) {
             throw new IllegalArgumentException("Only a published, enabled flow can run: save and publish it first");
         }
-        var run = runner.start(flow.id(), runBusinessKey, variablesOf(runVariables));
+        var run = runFlow.handle(flow.id(), runBusinessKey, variablesOf(runVariables), startedBy(request));
         runs = runsOf(flow.id());
         return List.of(new Message(run.id() == null ? "The engine held the start back (its start policy)."
                 : "Run " + run.id() + " is " + run.status() + "."), new State(this));
@@ -214,16 +215,20 @@ public class FlowEditorPage implements OptionsSupplier {
         if (!runner.available()) {
             return "_No EventConductor is configured, so flows are published but not run from here._";
         }
-        var recent = runner.recent(flowId, 10);
+        var recent = runFlow.recent(flowId, 10);
         var table = new StringBuilder();
         if (recent.isEmpty()) {
             table.append("_No runs yet._\n");
         } else {
-            table.append("| Run | Business key | Status | Progress | Started | Finished |\n|---|---|---|---|---|---|\n");
-            for (var r : recent) {
+            table.append("| Run | Business key | Status | Progress | Started | Started by | Finished |\n"
+                    + "|---|---|---|---|---|---|---|\n");
+            for (var recentRun : recent) {
+                var r = recentRun.run();
                 table.append("| `").append(r.id()).append("` | ").append(cell(r.businessKey())).append(" | **")
                         .append(cell(r.status())).append("** | ").append(r.completionPercentage()).append("% | ")
-                        .append(when(r.created())).append(" | ").append(when(r.finished())).append(" |\n");
+                        .append(when(r.created())).append(" | ")
+                        .append(recentRun.startedBy() == null ? "_not from Baton_" : cell(recentRun.startedBy()))
+                        .append(" | ").append(when(r.finished())).append(" |\n");
             }
         }
         var console = runner.consoleUrl();
@@ -232,6 +237,16 @@ public class FlowEditorPage implements OptionsSupplier {
                     .append(") for each run's steps, variables and log.\n");
         }
         return table.toString();
+    }
+
+    /** The signed-in person: the console's token, as Spring Security read it (preferred_username). */
+    static String startedBy(HttpRequest request) {
+        var principal = request == null ? null : request.getUserPrincipal();
+        if (principal != null && principal.getName() != null && !principal.getName().isBlank()) {
+            return principal.getName();
+        }
+        var authentication = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        return authentication == null || !authentication.isAuthenticated() ? null : authentication.getName();
     }
 
     static String cell(String value) {

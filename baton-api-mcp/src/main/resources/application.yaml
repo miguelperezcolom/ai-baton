@@ -23,6 +23,11 @@ baton:
       # operation without a model. Callers need a verified token with this role (and the tool's
       # own roles, when it has any); with no token verification configured it answers 503.
       required-role: ${BATON_OPS_REQUIRED_ROLE:flow-runner}
+      # Each call must come from an enabled Baton flow (header X-Baton-Flow) whose saved definition
+      # calls that operation, as the control plane lists them; re-read at most every ttl.
+      flow-grants:
+        enabled: ${BATON_OPS_FLOW_GRANTS_ENABLED:true}
+        ttl: ${BATON_OPS_FLOW_GRANTS_TTL:10s}
 
   service-token: ${BATON_SERVICE_TOKEN:}
 

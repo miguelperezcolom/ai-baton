@@ -73,6 +73,29 @@ roles, answers with the API's status (so the step's `retryOn` applies to the API
 passes the engine's `Idempotency-Key` on to the API. See "Operations gateway" in
 [catalogues.md](catalogues.md).
 
+### Which operations a flow may call
+
+A flow may call the operations its own saved definition calls, and no other. Every step through the
+`baton` connection must name its operation literally, `/ops/{api}/{tool}`; a path built from
+variables (`/ops/${api}/${tool}`) could reach any operation at run time and is refused when the
+flow is saved.
+
+When Baton publishes a flow it stamps each of those steps with the header `X-Baton-Flow: <flow id>`,
+replacing any value the author wrote. The gateway lets a call through only if that flow is enabled
+and its saved definition calls that operation; it reads the list from the control plane
+(`GET /internal/flow-operations`, with the service token) at most every
+`BATON_OPS_FLOW_GRANTS_TTL` (default 10 seconds). So:
+
+- a flow cannot call an operation it does not declare, even with the gateway role;
+- disabling or deleting a flow cuts its running processes off from the APIs within seconds;
+- a call without the header (a workflow Baton did not publish) is refused with 403.
+
+If the control plane has never answered, every flow is refused. For workflows that Baton does not
+publish, `BATON_OPS_FLOW_GRANTS_ENABLED=false` on api-mcp turns the check off, leaving only the role.
+
+The header names the flow; it is not a secret. It holds because only Baton writes the definitions
+the engine imports: keep the flows repository writable by the control plane alone.
+
 EventConductor needs the `baton` connection: the api-mcp URL and a client-credentials client
 whose token carries the `flow-runner` role (`BATON_OPS_REQUIRED_ROLE`):
 
@@ -129,8 +152,14 @@ In the editor, Run now starts the published version of the flow (save and publis
 in the page does not run) through the engine's processes API, with the variables in "Run
 variables" (a YAML or JSON object) and, optionally, a business key: a run that already has that
 key is answered instead of starting another, which makes a retried click harmless. Recent runs
-lists its last ten runs with their status and progress; their steps, variables and log are in
-EventConductor's console.
+lists its last ten runs with their status, progress and who started them; their steps, variables
+and log are in EventConductor's console.
+
+Who started a run is kept twice, because the engine's processes API has no field for it and Baton
+calls it as a service: in Baton's own record (table `flow_run`, shown as "Started by"; runs started
+by a schedule, a trigger or another system say "not from Baton") and as the process variable
+`batonStartedBy` (the signed-in person's `preferred_username`), which the flow's steps can use. A
+run's variables may not set `batonStartedBy` themselves.
 
 A flow also starts the ways any EventConductor definition does: its `cronExpression` or
 `schedules`, its `triggers` (events, messages), a webhook through the engine's webhook gateway, or
