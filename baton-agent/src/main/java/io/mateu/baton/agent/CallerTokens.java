@@ -19,6 +19,7 @@ public class CallerTokens {
     private final TokenExchanger exchanger;
     private final TokenExchanger.Client client;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public CallerTokens(@Value("${baton.token-exchange.token-url:}") String tokenUrl,
                         @Value("${baton.token-exchange.client-id:}") String clientId,
                         @Value("${baton.token-exchange.client-secret:}") String clientSecret) {
