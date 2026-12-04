@@ -144,6 +144,37 @@ Responses longer than 60,000 characters are truncated; calls time out after 45 s
 To give an agent these tools, catalogue the endpoint as an MCP server and tick it on the agent.
 Note the chat runtime's SSE path behaviour described under "MCP servers catalogue".
 
+### Operations gateway: the same tools without a model
+
+`baton-api-mcp` also serves every exposed tool to programs, so that a workflow can call a catalogued
+operation directly (see [flows.md](flows.md)):
+
+```
+POST http://<api-mcp>:8113/ops/{apiId}/{toolName}
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"id": "B-1", "verbose": true}
+```
+
+The body holds the tool's arguments, as for the MCP tool. Baton adds the API's credential and makes
+the call. The response has the API's own HTTP status, so a caller retries a 5xx and not a 4xx as if
+it had called the API itself, and this body:
+
+```json
+{"ok": true, "status": 200, "body": {"id": "B-1", "leadName": "Ada"}}
+```
+
+`body` is the API's JSON (or its text when it is not JSON; for SOAP, the response element as JSON).
+A failed answer adds `"error"`. When no answer came (timeout, refused connection, a credential that
+could not be obtained) the status is 502 and `"status": 0`. Answers are not truncated.
+
+`GET /ops` lists the operations the caller may call, each with its `path` and `inputSchema`.
+
+Callers need a token that `baton-api-mcp` can verify, carrying the role `flow-runner`
+(`BATON_OPS_REQUIRED_ROLE`) and, for a tool with `requiredRoles`, one of those too. With no token
+verification configured (`BATON_OIDC_JWKS_URI` unset) the gateway answers 503 to every call.
+
 ## RAG sources catalogue
 
 A vector store collection an agent can search.

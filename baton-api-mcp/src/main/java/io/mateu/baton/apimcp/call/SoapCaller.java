@@ -87,19 +87,22 @@ public class SoapCaller {
         } catch (WsdlException | IllegalArgumentException e) {
             // Not an envelope: a proxy's error page, a 401 with HTML. Pass on what there is.
             return new ApiCaller.Outcome(false, "The service answered HTTP " + status
-                    + (body == null || body.isBlank() ? "." : ": " + truncate(body)), status);
+                    + (body == null || body.isBlank() ? "." : ": " + truncate(body)), status,
+                    body == null ? "" : body);
         }
         if (answer.fault()) {
             return new ApiCaller.Outcome(false, "The service answered with a SOAP fault: "
-                    + answer.faultMessage(), status);
+                    + answer.faultMessage(), status,
+                    json.writeValueAsString(java.util.Map.of("fault", String.valueOf(answer.faultMessage()))));
         }
+        var raw = json.writeValueAsString(answer.body());
         if (status / 100 != 2) {
             return new ApiCaller.Outcome(false, "The service answered HTTP " + status + ": "
-                    + truncate(json.writeValueAsString(answer.body())), status);
+                    + truncate(raw), status, raw);
         }
         return new ApiCaller.Outcome(true, answer.body() == null
                 ? "The call succeeded and returned no content."
-                : truncate(json.writeValueAsString(answer.body())), status);
+                : truncate(raw), status, raw);
     }
 
     private static String encode(String value) {

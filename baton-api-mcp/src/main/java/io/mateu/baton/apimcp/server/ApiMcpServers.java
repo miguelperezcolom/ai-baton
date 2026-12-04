@@ -74,7 +74,41 @@ public class ApiMcpServers {
      */
     private record Mounted(WebMvcSseServerTransportProvider sse, McpSyncServer sseServer,
                            WebMvcStreamableServerTransportProvider streamable, McpSyncServer streamableServer,
-                           int signature, int toolCount, String specKey) {
+                           int signature, int toolCount, String specKey,
+                           Map<String, CallableOperation> operations) {
+    }
+
+    /**
+     * One exposed tool as something a program calls directly, without a model in between: what the
+     * operations gateway ({@code POST /ops/{api}/{tool}}) runs. Same credential, same roles, same
+     * call as the MCP tool of the same name; only the caller differs.
+     */
+    public record CallableOperation(String apiId, String apiName, String toolName, String description,
+                                    List<String> requiredRoles, String inputSchema, Invoker invoker) {
+
+        public ApiCaller.Outcome invoke(Map<String, Object> arguments, String callerAuthorization) {
+            return invoker.invoke(arguments == null ? Map.of() : arguments, callerAuthorization);
+        }
+    }
+
+    @FunctionalInterface
+    public interface Invoker {
+        ApiCaller.Outcome invoke(Map<String, Object> arguments, String callerAuthorization);
+    }
+
+    /** The exposed tool {@code toolName} of the API {@code apiId}, when it is mounted. */
+    public java.util.Optional<CallableOperation> operation(String apiId, String toolName) {
+        var m = apiId == null ? null : mounted.get(apiId);
+        return m == null ? java.util.Optional.empty()
+                : java.util.Optional.ofNullable(m.operations().get(toolName));
+    }
+
+    /** Every mounted operation, API by API in id order, tools in the order the entry exposes them. */
+    public List<CallableOperation> operations() {
+        return mounted.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .flatMap(e -> e.getValue().operations().values().stream())
+                .toList();
     }
 
     /** The endpoints as request routes, read at REQUEST time so the set can change under them. */
@@ -172,6 +206,7 @@ public class ApiMcpServers {
         }
 
         var tools = new ArrayList<McpServerFeatures.SyncToolSpecification>();
+        var operations = new java.util.LinkedHashMap<String, CallableOperation>();
         for (var tool : api.tools()) {
             var operation = spec == null ? null : spec.operation(tool.operation()).orElse(null);
             var soapOperation = wsdl == null ? null : wsdl.operation(tool.operation()).orElse(null);
@@ -198,9 +233,9 @@ public class ApiMcpServers {
                             + "the entry gives no base url — dropped", api.id(), tool.toolName());
                     continue;
                 }
-                tools.add(soapSpecificationFor(api, endpoint, soapOperation, tool));
+                tools.add(soapSpecificationFor(api, endpoint, soapOperation, tool, operations));
             } else {
-                tools.add(specificationFor(api, baseUrl, spec, operation, tool));
+                tools.add(specificationFor(api, baseUrl, spec, operation, tool, operations));
             }
         }
 
@@ -235,20 +270,21 @@ public class ApiMcpServers {
                 .tools(tools)
                 .build();
         mounted.put(api.id(), new Mounted(sse, sseServer, streamable, streamableServer, signature,
-                tools.size(), api.specKey()));
+                tools.size(), api.specKey(), Map.copyOf(operations)));
         mountsPerformed++;
         log.info("API {} is served at /{}/mcp (and /{}/sse) with {} tool(s)", api.id(), api.id(), api.id(), tools.size());
     }
 
     private McpServerFeatures.SyncToolSpecification specificationFor(
             CataloguedApi api, String baseUrl, ResolvedSpec spec, ResolvedSpec.Operation operation,
-            CataloguedApi.Tool tool) {
+            CataloguedApi.Tool tool, Map<String, CallableOperation> operations) {
         return toolSpecification(api, tool, schemaJson(operation), (credentials, arguments) ->
-                caller.call(baseUrl, credentials, operation, arguments), spec);
+                caller.call(baseUrl, credentials, operation, arguments), spec, operations);
     }
 
     private McpServerFeatures.SyncToolSpecification soapSpecificationFor(
-            CataloguedApi api, String endpoint, SoapOperation operation, CataloguedApi.Tool tool) {
+            CataloguedApi api, String endpoint, SoapOperation operation, CataloguedApi.Tool tool,
+            Map<String, CallableOperation> operations) {
         String schema;
         try {
             schema = json.writeValueAsString(SoapCodec.inputSchema(operation));
@@ -256,7 +292,7 @@ public class ApiMcpServers {
             schema = "{\"type\":\"object\",\"properties\":{}}";
         }
         return toolSpecification(api, tool, schema, (credentials, arguments) ->
-                soapCaller.call(endpoint, credentials, operation, arguments), null);
+                soapCaller.call(endpoint, credentials, operation, arguments), null, operations);
     }
 
     private interface Call {
@@ -265,7 +301,12 @@ public class ApiMcpServers {
 
     private McpServerFeatures.SyncToolSpecification toolSpecification(
             CataloguedApi api, CataloguedApi.Tool tool, String schemaJson, Call call,
-            ResolvedSpec spec) {
+            ResolvedSpec spec, Map<String, CallableOperation> operations) {
+        Invoker invoker = (arguments, callerAuthorization) -> invoke(api, tool, spec, call,
+                arguments, callerAuthorization);
+        operations.put(tool.toolName(), new CallableOperation(api.id(), api.name(), tool.toolName(),
+                tool.description(), tool.requiredRoles() == null ? List.of() : List.copyOf(tool.requiredRoles()),
+                schemaJson, invoker));
         var descriptor = McpSchema.Tool.builder()
                 .name(tool.toolName())
                 .description(tool.description())
@@ -285,26 +326,32 @@ public class ApiMcpServers {
                     var arguments = request.arguments() == null ? Map.<String, Object>of() : request.arguments();
                     var context = exchange.transportContext();
                     var callerAuthorization = context == null ? null : (String) context.get(AUTHORIZATION);
-                    ApiCaller.Outcome outcome;
-                    try {
-                        outcome = call.make(authenticator.credentialsFor(api, spec, callerAuthorization),
-                                arguments);
-                        if (outcome.status() == 401
-                                && "OAUTH2_CLIENT_CREDENTIALS".equals(api.auth().type())) {
-                            // The token may have been revoked before it expired: one fresh try.
-                            authenticator.forget(api);
-                            outcome = call.make(authenticator.credentialsFor(api, spec,
-                                    callerAuthorization), arguments);
-                        }
-                    } catch (Authenticator.AuthenticationException e) {
-                        log.warn("API {} tool '{}' could not authenticate: {}", api.id(),
-                                tool.toolName(), e.getMessage());
-                        outcome = new ApiCaller.Outcome(false, e.getMessage());
-                    }
+                    var outcome = invoker.invoke(arguments, callerAuthorization);
                     return McpSchema.CallToolResult.builder().addTextContent(outcome.text())
                             .isError(!outcome.ok()).build();
                 })
                 .build();
+    }
+
+    /** The call itself, with the API's credential: shared by the MCP tool and the gateway. */
+    private ApiCaller.Outcome invoke(CataloguedApi api, CataloguedApi.Tool tool, ResolvedSpec spec,
+                                     Call call, Map<String, Object> arguments, String callerAuthorization) {
+        try {
+            var outcome = call.make(authenticator.credentialsFor(api, spec, callerAuthorization),
+                    arguments);
+            if (outcome.status() == 401
+                    && "OAUTH2_CLIENT_CREDENTIALS".equals(api.auth().type())) {
+                // The token may have been revoked before it expired: one fresh try.
+                authenticator.forget(api);
+                outcome = call.make(authenticator.credentialsFor(api, spec,
+                        callerAuthorization), arguments);
+            }
+            return outcome;
+        } catch (Authenticator.AuthenticationException e) {
+            log.warn("API {} tool '{}' could not authenticate: {}", api.id(),
+                    tool.toolName(), e.getMessage());
+            return new ApiCaller.Outcome(false, e.getMessage());
+        }
     }
 
     /** The caller's bearer token, carried from the HTTP request to the tool handler. */

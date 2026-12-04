@@ -18,6 +18,11 @@ baton:
       # nothing and drops no session.
       interval: ${BATON_API_MCP_REFRESH_INTERVAL:30s}
       initial-delay: ${BATON_API_MCP_INITIAL_DELAY:2s}
+    ops:
+      # The operations gateway (POST /ops/{api}/{tool}): what workflows call to run an exposed
+      # operation without a model. Callers need a verified token with this role (and the tool's
+      # own roles, when it has any); with no token verification configured it answers 503.
+      required-role: ${BATON_OPS_REQUIRED_ROLE:flow-runner}
 
   service-token: ${BATON_SERVICE_TOKEN:}
 
