@@ -117,6 +117,22 @@ public class FlowDefinitions {
         }
     }
 
+    /**
+     * {@code text} (YAML or JSON) as JSON, WITHOUT checking it: what the graph editor draws while a
+     * definition is still being written. Saving is what checks.
+     *
+     * @throws IllegalArgumentException when it is not even a YAML or JSON object
+     */
+    public String draftJson(String text) {
+        try {
+            return JSON.writeValueAsString(text == null || text.isBlank() ? Map.of("steps", List.of()) : parse(text));
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("The definition cannot be written as JSON");
+        }
+    }
+
     /** The definition as a map, for a caller that reads it (the listing's trigger and step count). */
     public static Map<String, Object> read(String json) {
         try {

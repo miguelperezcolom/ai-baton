@@ -28,6 +28,23 @@ the engine would refuse is refused in the console, with the reason. The schema i
 
 Each flow shows how its last publication went: the revision it was published at, or why it failed.
 
+## The Baton flow editor
+
+Flow editor (in the console's menu) is EventConductor's own graph component, editable: a palette
+of step types, drag to place, links between steps, a properties panel per step, and a picker for
+the Baton agents an AGENT step may call (those published for workflows, read from
+`/api/workflow-agents` on the console's origin).
+
+Choose a flow, Load, and edit it in the graph or in its YAML below it. The YAML is the one source of
+truth in the page: every change made in the graph is written there; after typing in the YAML,
+Redraw draws it. Save and publish checks the definition against EventConductor's schema, saves it
+and publishes it; a definition the engine would refuse is not saved and the page says why.
+
+The component is not copied into this repository: the build takes it from the released
+EventConductor engine jar (`io.mateu.workflow:workflow-engine:${eventconductor.version}`, in the
+root `pom.xml`) and serves it at `/flows/workflow-graph.js`. Keep that version equal to the
+engine's (`EVENTCONDUCTOR_VERSION` in `deploy/compose`).
+
 ## How Baton publishes flows to EventConductor
 
 After every change to the catalogue (and once at startup) the control plane publishes the whole

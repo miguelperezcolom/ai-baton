@@ -48,6 +48,9 @@ public class BatonConsole {
     io.mateu.baton.controlplane.infra.in.ui.pages.flow.FlowCrudOrchestrator flows;
 
     @Menu
+    io.mateu.baton.controlplane.infra.in.ui.pages.flow.FlowEditorPage flowEditor;
+
+    @Menu
     RouteCrudOrchestrator routes;
 
     @Menu

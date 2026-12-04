@@ -34,6 +34,8 @@ import java.util.Map;
  *   <li><b>{@code /internal/**}</b>: the service token Baton's own services share — except the
  *       EventConductor endpoints, which take a client-credentials token checked by
  *       {@code WorkflowJwtAuthenticationFilter}.</li>
+ *   <li><b>{@code /api/**}</b>: what the console's embedded components (the flow editor) read,
+ *       with the same token and role as the console's calls.</li>
  *   <li><b>The GitOps webhook</b>: open, and verified by its HMAC signature in the controller.</li>
  *   <li><b>The page, its static files and health</b>: open — the page is what signs a visitor in.</li>
  * </ul>
@@ -57,6 +59,9 @@ public class SecurityConfig {
                 || uri.startsWith("/internal/workflow-agent-executions");
     };
 
+    /** What the console's embedded components read with the console's token (the flow editor). */
+    static final RequestMatcher CONSOLE_API = request -> request.getRequestURI().startsWith("/api/");
+
     static final RequestMatcher INTERNAL = request -> request.getRequestURI().startsWith("/internal/");
 
     @Bean
@@ -72,8 +77,10 @@ public class SecurityConfig {
         http
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(MATEU_CALLS).hasAuthority(adminRole)
+                        .requestMatchers(CONSOLE_API).hasAuthority(adminRole)
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(oauth -> oauth
+                        .bearerTokenResolver(SecurityConfig::bearerToken)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(new RolesConverter(rolesClaim))))
                 .addFilterBefore(new ServiceTokenFilter(serviceToken,
                         request -> INTERNAL.matches(request) && !WORKFLOW_ENDPOINTS.matches(request)),
@@ -83,8 +90,37 @@ public class SecurityConfig {
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 401, not a redirect: the 401 is what makes the Mateu client sign in again.
                 .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(
-                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), MATEU_CALLS));
+                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), MATEU_CALLS)
+                        .defaultAuthenticationEntryPointFor(
+                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), CONSOLE_API));
         return http.build();
+    }
+
+    /** Where Mateu's client keeps the console's access token (a SameSite=Strict cookie). */
+    static final String CONSOLE_TOKEN_COOKIE = "__mateu_auth_token";
+
+    private static final org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver HEADER =
+            new org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver();
+
+    /**
+     * The {@code Authorization: Bearer} header, as everywhere; and for a GET to {@code /api/**} only,
+     * the console's own token cookie when there is no header. The components embedded in the console
+     * (the flow editor) read with {@code fetch}, which carries the cookie but not the header Mateu's
+     * client adds to its own calls. Read-only requests, a SameSite=Strict cookie: nothing another
+     * site can make a browser send.
+     */
+    static String bearerToken(jakarta.servlet.http.HttpServletRequest request) {
+        var header = HEADER.resolve(request);
+        if (header != null || !"GET".equals(request.getMethod()) || !CONSOLE_API.matches(request)
+                || request.getCookies() == null) {
+            return header;
+        }
+        for (var cookie : request.getCookies()) {
+            if (CONSOLE_TOKEN_COOKIE.equals(cookie.getName()) && cookie.getValue() != null && !cookie.getValue().isBlank()) {
+                return java.net.URLDecoder.decode(cookie.getValue(), java.nio.charset.StandardCharsets.UTF_8);
+            }
+        }
+        return null;
     }
 
     /** The token's roles, read from the configured claim path, as authorities with no prefix. */
