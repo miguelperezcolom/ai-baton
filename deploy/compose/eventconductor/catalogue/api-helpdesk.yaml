@@ -1,0 +1,45 @@
+# The helpdesk (helpdesk/Caddyfile) as a catalogued API. Its create_ticket operation is what the
+# example flow calls, through api-mcp's operations gateway; agents could call it as an MCP tool too.
+kind: apimcp
+id: helpdesk
+name: Helpdesk
+apiKind: REST
+baseUrl: http://helpdesk:8090
+auth: {type: NONE}
+description: The support team's helpdesk, where tickets are queued for a team.
+spec: |
+  openapi: 3.0.3
+  info: {title: Helpdesk, version: "1.0"}
+  paths:
+    /tickets:
+      post:
+        operationId: createTicket
+        summary: Opens a ticket for a team
+        requestBody:
+          required: true
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [team, subject]
+                properties:
+                  team: {type: string}
+                  priority: {type: string}
+                  subject: {type: string}
+                  summary: {type: string}
+                  customer: {type: string}
+                  externalRef: {type: string}
+        responses:
+          "201":
+            description: Opened
+            content:
+              application/json:
+                schema:
+                  type: object
+                  properties:
+                    id: {type: string}
+                    status: {type: string}
+tools:
+  - operation: POST /tickets
+    toolName: create_ticket
+    description: Opens a helpdesk ticket for a team (finance, engineering or support). Returns its id.

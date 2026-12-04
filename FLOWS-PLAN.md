@@ -67,15 +67,26 @@ triggers, retries, sagas, the graph editor).
 
 ## Phases
 
-| # | Phase | Deliverable |
-|---|---|---|
-| 0 | Plan | This file |
-| 1 | Operations gateway | `POST /ops/{api}/{op}` in baton-api-mcp, role checks, tests, docs |
-| 2 | Flow catalogue + publication | Entity, migration, console CRUD, GitOps `kind: flow`, JGit repo, EC re-import, schema validation, tests |
-| 3 | Visual editor | Vendored graph component, editor page, draft/save/publish, agent picker endpoint |
-| 4 | API operation nodes | Operation listing endpoint, "Add API operation" action generating `HTTP_CALL` |
-| 5 | Run & executions | Run now, executions list, compose wiring (Caddy, Keycloak client, EC connection) |
-| 6 | Example + docs + PR | End-to-end example in compose, `docs/flows.md`, README, draft PR |
+| # | Phase | Deliverable | Status |
+|---|---|---|---|
+| 0 | Plan | This file | Done |
+| 1 | Operations gateway | `POST /ops/{api}/{op}` in baton-api-mcp, role checks, tests, docs | Done |
+| 2 | Flow catalogue + publication | Entity, migration, console CRUD, GitOps `kind: flow`, JGit repo, EC re-import, schema validation, tests | Done |
+| 3 | Visual editor | Graph component (taken from the engine jar at build time), editor page, draft/save/publish, agent picker endpoint | Done |
+| 4 | API operation nodes | "Add API operation" generating an `HTTP_CALL` through the gateway, arguments read from the spec, `Idempotency-Key` passed on | Done |
+| 5 | Run & executions | Run now, recent runs, compose wiring (shared repo volume, webhook, Keycloak client, EC connection) | Done |
+| 6 | Example + docs + PR | `support-to-helpdesk` in compose, `docs/flows.md`, README, draft PR | Done |
+
+### Notes from building it
+
+- Caddy needed no route: the editor component is served by the control plane (`/flows/`), and the
+  agent picker is a console API (`/api/workflow-agents`) that accepts the console's token cookie for
+  GETs only, because the component's `fetch` sends no header.
+- Not verified: `docker compose up` of the whole overlay on the development machine (its ports
+  were taken by other stacks). Every piece was verified against throwaway containers and an engine
+  built from EventConductor's current source.
+- For EventConductor (not changed here): a graph given a new definition without positions may
+  draw steps on top of each other until Re-layout.
 
 ## Out of scope for this iteration
 

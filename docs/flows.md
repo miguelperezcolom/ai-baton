@@ -152,6 +152,19 @@ cd deploy/compose
 docker compose -f compose.yaml -f compose.eventconductor.yaml up --build
 ```
 
+It also brings an example: the flow `support-to-helpdesk` (in `eventconductor/catalogue`, through
+GitOps) triages a ticket with the `ticket-triage` agent, opens it through the `create_ticket`
+operation of the catalogued Helpdesk API (a stand-in served by Caddy, `eventconductor/helpdesk`)
+for the team the agent chose, and ends urgent or queued. In Flow editor, choose it, Load, and Run
+now with, for example:
+
+```yaml
+ticketId: T-1001
+customer: ACME
+subject: Cannot log in
+body: Since this morning nobody in our team can log in, we are blocked.
+```
+
 Then Flows and Flow editor in the console (http://localhost:8480), and EventConductor's console at
 http://localhost:8105 for the runs.
 

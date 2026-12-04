@@ -17,6 +17,9 @@ or as a step of a business process in [EventConductor](https://github.com/miguel
   roles.
 - **Workflows.** Agents with an output schema are published to EventConductor's `AGENT` step and run
   by a durable worker. The process gets JSON it can branch on.
+- **Flows.** Automations drawn in the console (EventConductor's graph editor) or kept in GitOps:
+  triggers, agents, catalogued API operations (called through Baton, which holds the credentials),
+  branches. Baton publishes them to EventConductor through Git and runs them from the editor.
 - **Secure by default.** OIDC sign-in, role checks in every service, encrypted credentials, and a
   service token between the services. No gateway is needed.
 
@@ -63,6 +66,11 @@ curl -X POST http://localhost:8105/workflow/api/processes -H 'Content-Type: appl
 
 See [docs/eventconductor.md](docs/eventconductor.md).
 
+The same compose file adds a flow, `support-to-helpdesk`: the agent triages the ticket, a
+catalogued Helpdesk API (a stand-in in compose) opens it for the team the agent chose, and the
+flow branches on urgency. Open Flow editor in the console, choose it, Load, give it Run variables
+and press Run now. See [docs/flows.md](docs/flows.md).
+
 ## Architecture
 
 | Service | Port | What it does |
@@ -84,6 +92,7 @@ models.
 - [GitOps](docs/gitops.md)
 - [Security](docs/security.md)
 - [EventConductor](docs/eventconductor.md)
+- [Flows](docs/flows.md)
 - [Configuration reference](docs/configuration.md)
 
 ## Building

@@ -30,6 +30,12 @@ services:
       - ./eventconductor/catalogue:/catalogue:ro
       - baton-flows:/baton-flows
 
+  # The example flow's Helpdesk API (catalogue/api-helpdesk.yaml): a stand-in, reached by api-mcp.
+  helpdesk:
+    image: caddy:2.10-alpine
+    volumes:
+      - ./eventconductor/helpdesk/Caddyfile:/etc/caddy/Caddyfile:ro
+
   # The flows repository is written by the control plane, which runs as uid 10001.
   baton-flows-init:
     image: alpine/git:2.49.1
