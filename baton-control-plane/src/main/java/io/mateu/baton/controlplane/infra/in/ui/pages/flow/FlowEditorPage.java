@@ -10,7 +10,6 @@ import io.mateu.uidl.annotations.Colspan;
 import io.mateu.uidl.annotations.Help;
 import io.mateu.uidl.annotations.Hidden;
 import io.mateu.uidl.annotations.Label;
-import io.mateu.uidl.annotations.Multiline;
 import io.mateu.uidl.annotations.ReadOnly;
 import io.mateu.uidl.annotations.Section;
 import io.mateu.uidl.annotations.Stereotype;
@@ -57,6 +56,7 @@ public class FlowEditorPage implements OptionsSupplier {
     final FlowQueryService flows;
     final FlowDefinitions definitions;
     final UpdateFlowUseCase updateFlow;
+    final io.mateu.baton.controlplane.application.usecases.flow.ApiOperationNodes apiOperations;
 
     @Section("Flow")
     @Stereotype(FieldStereotype.select)
@@ -74,8 +74,22 @@ public class FlowEditorPage implements OptionsSupplier {
     @Hidden
     String graphValue = "{\"name\":\"\",\"steps\":[]}";
 
+    @Section("Add an API operation")
+    @Stereotype(FieldStereotype.select)
+    @Help("An exposed operation of a catalogued API (APIs as MCP). It is added as an HTTP_CALL step "
+            + "through Baton's operations gateway, which adds the API's credential.")
+    String apiOperation;
+
+    @Stereotype(FieldStereotype.select)
+    @Help("The step it runs after. The steps that ran after that one now run after the new step. "
+            + "Empty: after the start.")
+    String afterStepId;
+
+    @Help("The process variable that receives the API's answer (its JSON).")
+    String outputVariable;
+
     @Section("Definition (YAML)")
-    @Multiline
+    @Stereotype(FieldStereotype.textarea)
     @Colspan(2)
     @Help("The definition the graph edits. Edits in the graph land here; after typing here, press "
             + "Redraw. Saving checks it against EventConductor's schema.")
@@ -123,12 +137,28 @@ public class FlowEditorPage implements OptionsSupplier {
     }
 
     @Toolbar
+    @Action(idempotent = true)
+    public Object addApiOperation(HttpRequest request) {
+        if (apiOperation == null || apiOperation.isBlank()) {
+            throw new IllegalArgumentException("Choose an API operation first");
+        }
+        var current = FlowDefinitions.read(working());
+        var step = apiOperations.step(apiOperation, outputVariable);
+        var updated = io.mateu.baton.controlplane.application.usecases.flow.FlowSteps.insertAfter(
+                current, afterStepId, step);
+        graphValue = FlowDefinitions.write(updated);
+        definition = definitions.toEditableYaml(graphValue);
+        return List.of(new Message("Step added. Fill in its body with the values to send, then save."),
+                new State(this));
+    }
+
+    @Toolbar
     @Action
     public Object saveAndPublish(HttpRequest request) {
         var flow = selected();
         try {
-            updateFlow.handle(new UpdateFlowCommand(flow.id(), flow.name(), flow.description(), definition,
-                    flow.enabled()));
+            updateFlow.handle(new UpdateFlowCommand(flow.id(), flow.name(), flow.description(),
+                    definition == null || definition.isBlank() ? graphValue : definition, flow.enabled()));
         } catch (IllegalArgumentException e) {
             // Said in the page: a definition the engine would refuse is the author's to fix, and
             // the generic "something went wrong" would hide what to fix.
@@ -156,6 +186,22 @@ public class FlowEditorPage implements OptionsSupplier {
         return null;
     }
 
+    /**
+     * The definition being edited: the YAML when there is one, else what the graph holds (both are
+     * kept equal by graphChanged and Redraw; the graph's copy is the one always in state).
+     */
+    private String working() {
+        return definition == null || definition.isBlank() ? graphValue : definitions.draftJson(definition);
+    }
+
+    private String safeDraft() {
+        try {
+            return working();
+        } catch (IllegalArgumentException e) {
+            return "{}";
+        }
+    }
+
     private FlowDto selected() {
         if (flowId == null || flowId.isBlank()) {
             throw new IllegalArgumentException("Choose a flow first");
@@ -165,6 +211,21 @@ public class FlowEditorPage implements OptionsSupplier {
 
     @Override
     public List<Option> options(String fieldName, HttpRequest request) {
+        if ("apiOperation".equals(fieldName)) {
+            return apiOperations.available().stream()
+                    .map(n -> new Option(n.key(), n.apiName() + " · " + n.toolName()))
+                    .toList();
+        }
+        if ("afterStepId".equals(fieldName)) {
+            var steps = FlowDefinitions.read(safeDraft()).get("steps");
+            return steps instanceof List<?> list ? list.stream()
+                    .filter(s -> s instanceof Map<?, ?>)
+                    .map(s -> (Map<?, ?>) s)
+                    .filter(s -> s.get("id") != null && !"END".equals(s.get("type")))
+                    .map(s -> new Option(String.valueOf(s.get("id")),
+                            s.get("id") + (s.get("name") == null ? "" : " — " + s.get("name"))))
+                    .toList() : List.of();
+        }
         if ("flowId".equals(fieldName)) {
             return flows.all().stream()
                     .sorted(Comparator.comparing(FlowDto::name, String.CASE_INSENSITIVE_ORDER))

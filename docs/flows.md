@@ -45,6 +45,52 @@ EventConductor engine jar (`io.mateu.workflow:workflow-engine:${eventconductor.v
 root `pom.xml`) and serves it at `/flows/workflow-graph.js`. Keep that version equal to the
 engine's (`EVENTCONDUCTOR_VERSION` in `deploy/compose`).
 
+## Calling a catalogued API from a flow
+
+In the editor, "Add an API operation" lists the exposed operations of the enabled APIs in APIs as
+MCP. Choose one, the step it runs after (empty: after the start) and the variable that receives the
+answer, and press Add API operation. The new step goes in the line: the steps that ran after the
+chosen one now run after it. It is an `HTTP_CALL` through Baton's operations gateway:
+
+```yaml
+- id: get-booking
+  type: HTTP_CALL
+  name: Reads one booking by its id
+  preconditionStepId: start
+  http:
+    connection: baton              # EventConductor's connection to the api-mcp service
+    method: POST
+    path: /ops/bookings/get_booking
+    body:                          # the operation's arguments, one per variable of the same name
+      id: "${id}"
+    output:
+      booking: body.body           # the gateway answers {ok, status, body}; body is the API's answer
+```
+
+The body starts as a template over variables named like the arguments; change it to the values the
+flow has. The gateway adds the API's credential (the flow never holds it), keeps each tool's own
+roles, answers with the API's status (so the step's `retryOn` applies to the API's errors) and
+passes the engine's `Idempotency-Key` on to the API. See "Operations gateway" in
+[catalogues.md](catalogues.md).
+
+EventConductor needs the `baton` connection: the api-mcp URL and a client-credentials client
+whose token carries the `flow-runner` role (`BATON_OPS_REQUIRED_ROLE`):
+
+```yaml
+workflow:
+  http:
+    connections:
+      baton:
+        base-url: http://api-mcp:8113
+        auth: baton-flows
+    auth:
+      baton-flows:
+        type: oauth2-client-credentials
+        token-uri: http://keycloak:8080/realms/baton/protocol/openid-connect/token
+        client-id: eventconductor-flows
+        client-secret: "${BATON_FLOWS_CLIENT_SECRET}"
+```
+
 ## How Baton publishes flows to EventConductor
 
 After every change to the catalogue (and once at startup) the control plane publishes the whole

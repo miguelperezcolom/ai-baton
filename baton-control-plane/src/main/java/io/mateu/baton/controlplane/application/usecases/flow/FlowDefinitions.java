@@ -134,6 +134,15 @@ public class FlowDefinitions {
     }
 
     /** The definition as a map, for a caller that reads it (the listing's trigger and step count). */
+    /** A definition as JSON, its keys in the order they have (a step reads id, type, name first). */
+    public static String write(Map<String, Object> definition) {
+        try {
+            return JSON.writeValueAsString(definition);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalArgumentException("Not a definition: " + e.getOriginalMessage(), e);
+        }
+    }
+
     public static Map<String, Object> read(String json) {
         try {
             return json == null || json.isBlank() ? Map.of() : parse(json);

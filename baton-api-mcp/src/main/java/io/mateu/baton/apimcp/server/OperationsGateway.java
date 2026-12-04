@@ -38,11 +38,16 @@ import java.util.Map;
  * {@code {"ok": true|false, "status": 200, "body": <the API's JSON, or its text>}}. When no answer
  * came (a timeout, a refused connection, a credential that could not be obtained) the status is
  * 502 and the body carries {@code "status": 0} and an {@code "error"}.
+ *
+ * <p>An {@code Idempotency-Key} header is passed on to the API (REST and SOAP): the engine sends the
+ * same one on every retry of a step, and only the API can tell a repeat.
  */
 @RestController
 @RequestMapping(path = "/ops", produces = MediaType.APPLICATION_JSON_VALUE)
 @Slf4j
 public class OperationsGateway {
+
+    static final String IDEMPOTENCY_KEY = "Idempotency-Key";
 
     private final ApiMcpServers servers;
     private final TokenVerifier tokens;
@@ -84,6 +89,7 @@ public class OperationsGateway {
     public ResponseEntity<String> call(
             @PathVariable("api") String api, @PathVariable("tool") String tool,
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @RequestHeader(value = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
             @RequestBody(required = false) Map<String, Object> arguments) {
         var check = authorize(authorization);
         if (check.refusal() != null) {
@@ -100,7 +106,10 @@ public class OperationsGateway {
                     check.caller().username(), operation.requiredRoles());
             return error(403, "This operation requires one of the roles " + operation.requiredRoles() + ".");
         }
-        var outcome = operation.invoke(arguments, authorization);
+        // Passed on as it is: the engine sends the same key on every retry of a step, and the API is
+        // the only one that can recognise a repeat.
+        var outcome = operation.invoke(arguments, authorization,
+                idempotencyKey == null || idempotencyKey.isBlank() ? Map.of() : Map.of(IDEMPOTENCY_KEY, idempotencyKey));
         log.info("Gateway call {}/{} by {} answered {}", api, tool, check.caller().username(),
                 outcome.status());
         if (outcome.status() == 0) {

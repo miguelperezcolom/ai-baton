@@ -87,13 +87,21 @@ public class ApiMcpServers {
                                     List<String> requiredRoles, String inputSchema, Invoker invoker) {
 
         public ApiCaller.Outcome invoke(Map<String, Object> arguments, String callerAuthorization) {
-            return invoker.invoke(arguments == null ? Map.of() : arguments, callerAuthorization);
+            return invoke(arguments, callerAuthorization, Map.of());
+        }
+
+        /** With headers to pass on to the API as they are ({@code Idempotency-Key}). */
+        public ApiCaller.Outcome invoke(Map<String, Object> arguments, String callerAuthorization,
+                                        Map<String, String> passOn) {
+            return invoker.invoke(arguments == null ? Map.of() : arguments, callerAuthorization,
+                    passOn == null ? Map.of() : passOn);
         }
     }
 
     @FunctionalInterface
     public interface Invoker {
-        ApiCaller.Outcome invoke(Map<String, Object> arguments, String callerAuthorization);
+        ApiCaller.Outcome invoke(Map<String, Object> arguments, String callerAuthorization,
+                                 Map<String, String> passOn);
     }
 
     /** The exposed tool {@code toolName} of the API {@code apiId}, when it is mounted. */
@@ -302,8 +310,8 @@ public class ApiMcpServers {
     private McpServerFeatures.SyncToolSpecification toolSpecification(
             CataloguedApi api, CataloguedApi.Tool tool, String schemaJson, Call call,
             ResolvedSpec spec, Map<String, CallableOperation> operations) {
-        Invoker invoker = (arguments, callerAuthorization) -> invoke(api, tool, spec, call,
-                arguments, callerAuthorization);
+        Invoker invoker = (arguments, callerAuthorization, passOn) -> invoke(api, tool, spec, call,
+                arguments, callerAuthorization, passOn);
         operations.put(tool.toolName(), new CallableOperation(api.id(), api.name(), tool.toolName(),
                 tool.description(), tool.requiredRoles() == null ? List.of() : List.copyOf(tool.requiredRoles()),
                 schemaJson, invoker));
@@ -326,7 +334,7 @@ public class ApiMcpServers {
                     var arguments = request.arguments() == null ? Map.<String, Object>of() : request.arguments();
                     var context = exchange.transportContext();
                     var callerAuthorization = context == null ? null : (String) context.get(AUTHORIZATION);
-                    var outcome = invoker.invoke(arguments, callerAuthorization);
+                    var outcome = invoker.invoke(arguments, callerAuthorization, Map.of());
                     return McpSchema.CallToolResult.builder().addTextContent(outcome.text())
                             .isError(!outcome.ok()).build();
                 })
@@ -335,16 +343,17 @@ public class ApiMcpServers {
 
     /** The call itself, with the API's credential: shared by the MCP tool and the gateway. */
     private ApiCaller.Outcome invoke(CataloguedApi api, CataloguedApi.Tool tool, ResolvedSpec spec,
-                                     Call call, Map<String, Object> arguments, String callerAuthorization) {
+                                     Call call, Map<String, Object> arguments, String callerAuthorization,
+                                     Map<String, String> passOn) {
         try {
-            var outcome = call.make(authenticator.credentialsFor(api, spec, callerAuthorization),
+            var outcome = call.make(withPassOn(authenticator.credentialsFor(api, spec, callerAuthorization), passOn),
                     arguments);
             if (outcome.status() == 401
                     && "OAUTH2_CLIENT_CREDENTIALS".equals(api.auth().type())) {
                 // The token may have been revoked before it expired: one fresh try.
                 authenticator.forget(api);
-                outcome = call.make(authenticator.credentialsFor(api, spec,
-                        callerAuthorization), arguments);
+                outcome = call.make(withPassOn(authenticator.credentialsFor(api, spec,
+                        callerAuthorization), passOn), arguments);
             }
             return outcome;
         } catch (Authenticator.AuthenticationException e) {
@@ -352,6 +361,14 @@ public class ApiMcpServers {
                     tool.toolName(), e.getMessage());
             return new ApiCaller.Outcome(false, e.getMessage());
         }
+    }
+
+    private static Credentials withPassOn(Credentials credentials, Map<String, String> passOn) {
+        var result = credentials;
+        for (var header : passOn.entrySet()) {
+            result = result.withHeader(header.getKey(), header.getValue());
+        }
+        return result;
     }
 
     /** The caller's bearer token, carried from the HTTP request to the tool handler. */
