@@ -1,10 +1,9 @@
-# Builds the documentation site (doc/, Astro + Starlight, pages taken from docs/) and publishes it
-# to Netlify (https://baton.mateu.io), the same arrangement EventConductor and Mateu use.
+# Builds the documentation site (doc/, Astro + Starlight, pages taken from docs/), so a broken page
+# fails the pull request.
 #
-# - On every pull request that touches the docs: build it, so a broken page fails the PR.
-# - On main: build and deploy to Netlify (production).
-#
-# Required repository secrets for the deploy step (PR builds need none):
+# Publishing is Netlify's own: the site is linked to this repository and builds it as netlify.toml
+# says (deploy previews for pull requests, production for main). The deploy step below is the
+# EventConductor/Mateu arrangement, for when Netlify's Git builds are turned off; it needs:
 #   NETLIFY_AUTH_TOKEN  personal access token of the Netlify account that owns the site
 #   NETLIFY_SITE_ID     the site's API id (Project configuration → General → Project details)
 # Without them the deploy step is skipped with a notice, never failed.
