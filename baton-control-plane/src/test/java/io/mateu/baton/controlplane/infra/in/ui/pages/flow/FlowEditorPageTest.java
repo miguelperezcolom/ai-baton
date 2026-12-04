@@ -42,4 +42,21 @@ class FlowEditorPageTest {
                 .containsEntry("agent-catalogue-url", "/api/workflow-agents");
         assertThat(graph.on()).containsEntry("value-changed", "graphChanged");
     }
+
+    @Test
+    void run_variables_are_a_yaml_or_json_object() {
+        assertThat(FlowEditorPage.variablesOf("ticketId: T-1\npriority: 2")).containsEntry("ticketId", "T-1")
+                .containsEntry("priority", 2);
+        assertThat(FlowEditorPage.variablesOf("{\"a\": [1]}")).containsKey("a");
+        assertThat(FlowEditorPage.variablesOf("  ")).isEmpty();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> FlowEditorPage.variablesOf("- a"))
+                .hasMessageContaining("must be an object");
+    }
+
+    @Test
+    void the_runs_table_shows_statuses_as_they_are_and_short_timestamps() {
+        assertThat(FlowEditorPage.cell("COMPLETED")).isEqualTo("COMPLETED");
+        assertThat(FlowEditorPage.when("2026-12-04T15:19:54.123")).isEqualTo("2026-12-04 15:19:54");
+        assertThat(FlowEditorPage.when(null)).isEmpty();
+    }
 }

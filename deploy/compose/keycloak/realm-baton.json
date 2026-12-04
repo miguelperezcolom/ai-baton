@@ -9,7 +9,8 @@
     "realm": [
       {"name": "baton-admin", "description": "Opens the console: every catalogue, credentials included."},
       {"name": "baton-user", "description": "Chats with the agents (when the agent runtime requires a role)."},
-      {"name": "workflow-agent-executor", "description": "EventConductor and the durable worker: the published workflow agents."}
+      {"name": "workflow-agent-executor", "description": "EventConductor and the durable worker: the published workflow agents."},
+      {"name": "flow-runner", "description": "Calls catalogued API operations through api-mcp's operations gateway: what Baton's flows run as."}
     ]
   },
   "clients": [
@@ -46,6 +47,15 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "eventconductor-flows",
+      "name": "EventConductor flows",
+      "publicClient": false,
+      "secret": "dev-eventconductor-flows-secret",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true
     }
   ],
   "users": [
@@ -64,6 +74,12 @@
       "enabled": true,
       "serviceAccountClientId": "workflow-agent-executor",
       "realmRoles": ["default-roles-baton", "workflow-agent-executor"]
+    },
+    {
+      "username": "service-account-eventconductor-flows",
+      "enabled": true,
+      "serviceAccountClientId": "eventconductor-flows",
+      "realmRoles": ["default-roles-baton", "flow-runner"]
     }
   ]
 }

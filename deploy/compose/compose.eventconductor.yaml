@@ -1,8 +1,9 @@
-# EventConductor's AGENT step against Baton:
+# EventConductor's AGENT step and Baton's flows against Baton:
 #   docker compose -f compose.yaml -f compose.eventconductor.yaml up --build
 # Adds Redpanda, the EventConductor engine, and Baton's durable workflow worker; switches the
 # control plane to GitOps from ./eventconductor/catalogue, which is where the agents a workflow may
-# call are published from. The engine imports the definitions in ./eventconductor/workflows.
+# call are published from. The engine imports the definitions in ./eventconductor/workflows, and
+# the flows Baton publishes (Flows and Flow editor in the console) from the baton-flows volume.
 services:
   control-plane:
     environment:
@@ -17,8 +18,25 @@ services:
       BATON_WORKFLOW_CLIENT_ID: workflow-agent-executor
       # Named by credentialEnv in catalogue/llm-local.yaml. Ollama ignores it, but it is required.
       BATON_LOCAL_LLM_API_KEY: ollama
+      # Flows: published as commits to this repository, which the engine imports (repository 1),
+      # then the engine is told to import again. Run now and the runs list use its processes API.
+      BATON_FLOWS_REPOSITORY: /baton-flows
+      BATON_FLOWS_EVENTCONDUCTOR_URL: http://eventconductor:8105
+      BATON_FLOWS_EVENTCONDUCTOR_WEBHOOK_TOKEN: ${BATON_FLOWS_WEBHOOK_TOKEN:-dev-flows-webhook-token}
+      BATON_FLOWS_EVENTCONDUCTOR_CONSOLE_URL: http://localhost:8105
+    depends_on:
+      baton-flows-init: {condition: service_completed_successfully}
     volumes:
       - ./eventconductor/catalogue:/catalogue:ro
+      - baton-flows:/baton-flows
+
+  # The flows repository is written by the control plane, which runs as uid 10001.
+  baton-flows-init:
+    image: alpine/git:2.49.1
+    entrypoint: ["sh", "-c", "chown 10001 /baton-flows"]
+    volumes:
+      - baton-flows:/baton-flows
+    restart: "no"
 
   redpanda:
     image: redpandadata/redpanda:v25.2.10
@@ -75,6 +93,20 @@ services:
       SECURITY_ENABLED: "false"
       WORKFLOW_GITIMPORT_REPOSITORIES_0_URL: file:///workflows-repo
       WORKFLOW_GITIMPORT_REPOSITORIES_0_BRANCH: main
+      # Baton's flows. The control plane notifies /workflow/webhooks/generic with this token.
+      WORKFLOW_GITIMPORT_REPOSITORIES_1_URL: file:///baton-flows
+      WORKFLOW_GITIMPORT_REPOSITORIES_1_BRANCH: main
+      WORKFLOW_GITIMPORT_WEBHOOKSECRET: ${BATON_FLOWS_WEBHOOK_TOKEN:-dev-flows-webhook-token}
+      # A flow's API operation steps: HTTP_CALL through the connection 'baton' to api-mcp's
+      # operations gateway, as the eventconductor-flows client (realm role flow-runner). The
+      # gateway adds each API's own credential; the engine never holds it.
+      SPRING_APPLICATION_JSON: >-
+        {"workflow": {"http": {
+          "connections": {"baton": {"base-url": "http://api-mcp:8113", "auth": "baton-flows"}},
+          "auth": {"baton-flows": {"type": "oauth2-client-credentials",
+            "token-uri": "http://keycloak:8180/realms/baton/protocol/openid-connect/token",
+            "client-id": "eventconductor-flows",
+            "client-secret": "${BATON_FLOWS_CLIENT_SECRET:-dev-eventconductor-flows-secret}"}}}}}
       # The published workflow agents, read with the executor's client credentials.
       WORKFLOW_AGENTS_CATALOGUE_URL: http://control-plane:8110/internal/workflow-agents
       WORKFLOW_AGENTS_TOKEN_URI: http://keycloak:8180/realms/baton/protocol/openid-connect/token
@@ -82,6 +114,7 @@ services:
       WORKFLOW_AGENTS_CLIENT_SECRET: ${BATON_WORKFLOW_CLIENT_SECRET:-dev-workflow-agent-executor-secret}
     volumes:
       - workflows-repo:/workflows-repo:ro
+      - baton-flows:/baton-flows:ro
     ports: ["8105:8105"]
 
   # Runs the AGENT step: run-agent@1 tasks from agent-calls, answers on upstream.
@@ -106,3 +139,4 @@ services:
 
 volumes:
   workflows-repo:
+  baton-flows:

@@ -57,6 +57,7 @@ public class FlowEditorPage implements OptionsSupplier {
     final FlowDefinitions definitions;
     final UpdateFlowUseCase updateFlow;
     final io.mateu.baton.controlplane.application.usecases.flow.ApiOperationNodes apiOperations;
+    final io.mateu.baton.controlplane.application.out.flows.FlowRunner runner;
 
     @Section("Flow")
     @Stereotype(FieldStereotype.select)
@@ -87,6 +88,19 @@ public class FlowEditorPage implements OptionsSupplier {
 
     @Help("The process variable that receives the API's answer (its JSON).")
     String outputVariable;
+
+    @Section("Run")
+    @Help("Optional. A run that already has this business key is shown instead of starting another.")
+    String runBusinessKey;
+
+    @Stereotype(FieldStereotype.textarea)
+    @Help("The run's variables, as a YAML or JSON object (for example  ticketId: T-1). Empty: none.")
+    String runVariables;
+
+    @ReadOnly
+    @Stereotype(FieldStereotype.markdown)
+    @Colspan(2)
+    String runs;
 
     @Section("Definition (YAML)")
     @Stereotype(FieldStereotype.textarea)
@@ -173,6 +187,78 @@ public class FlowEditorPage implements OptionsSupplier {
         return List.of(new Message(failed ? "Saved, but not published: " + saved.publishError()
                 : saved.enabled() ? "Saved and published." : "Saved. The flow is disabled, so it is not published."),
                 new State(this));
+    }
+
+    /** Starts a run of the published flow in the engine (the saved version, not this draft). */
+    @Toolbar
+    @Action
+    public Object runNow(HttpRequest request) {
+        var flow = selected();
+        if (!flow.enabled() || flow.publishedRevision() == null) {
+            throw new IllegalArgumentException("Only a published, enabled flow can run: save and publish it first");
+        }
+        var run = runner.start(flow.id(), runBusinessKey, variablesOf(runVariables));
+        runs = runsOf(flow.id());
+        return List.of(new Message(run.id() == null ? "The engine held the start back (its start policy)."
+                : "Run " + run.id() + " is " + run.status() + "."), new State(this));
+    }
+
+    @Toolbar
+    @Action(idempotent = true)
+    public Object recentRuns(HttpRequest request) {
+        runs = runsOf(selected().id());
+        return new State(this);
+    }
+
+    private String runsOf(String flowId) {
+        if (!runner.available()) {
+            return "_No EventConductor is configured, so flows are published but not run from here._";
+        }
+        var recent = runner.recent(flowId, 10);
+        var table = new StringBuilder();
+        if (recent.isEmpty()) {
+            table.append("_No runs yet._\n");
+        } else {
+            table.append("| Run | Business key | Status | Progress | Started | Finished |\n|---|---|---|---|---|---|\n");
+            for (var r : recent) {
+                table.append("| `").append(r.id()).append("` | ").append(cell(r.businessKey())).append(" | **")
+                        .append(cell(r.status())).append("** | ").append(r.completionPercentage()).append("% | ")
+                        .append(when(r.created())).append(" | ").append(when(r.finished())).append(" |\n");
+            }
+        }
+        var console = runner.consoleUrl();
+        if (console != null && !console.isBlank()) {
+            table.append("\n[Open EventConductor's console](").append(console)
+                    .append(") for each run's steps, variables and log.\n");
+        }
+        return table.toString();
+    }
+
+    static String cell(String value) {
+        return value == null ? "" : value.replace("|", "\\|");
+    }
+
+    /** An engine timestamp ({@code 2026-12-04T15:19:54.123}) as {@code 2026-12-04 15:19:54}. */
+    static String when(String timestamp) {
+        return timestamp == null ? "" : cell(timestamp.replaceFirst("^(\\d{4}-\\d{2}-\\d{2})T", "$1 ")
+                .replaceFirst("\\.\\d+$", ""));
+    }
+
+    /** A YAML or JSON object, as the run's variables. */
+    @SuppressWarnings("unchecked")
+    static Map<String, Object> variablesOf(String text) {
+        if (text == null || text.isBlank()) {
+            return Map.of();
+        }
+        try {
+            var value = new com.fasterxml.jackson.dataformat.yaml.YAMLMapper().readValue(text, Object.class);
+            if (value instanceof Map<?, ?> map) {
+                return (Map<String, Object>) map;
+            }
+        } catch (Exception e) {
+            throw new IllegalArgumentException("The run's variables are not valid YAML or JSON: " + e.getMessage());
+        }
+        throw new IllegalArgumentException("The run's variables must be an object (name: value), not a list or a value");
     }
 
     /** The JSON the graph sent with {@code value-changed}: its event's {@code detail.value}. */

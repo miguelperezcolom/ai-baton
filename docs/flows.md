@@ -120,6 +120,40 @@ every enabled flow shows the error; the next change (or a restart) publishes aga
 | `BATON_FLOWS_BRANCH` | `main` | Its branch. |
 | `BATON_FLOWS_EVENTCONDUCTOR_URL` | (none) | The engine, e.g. `http://eventconductor:8105`. Unset, flows are only committed. |
 | `BATON_FLOWS_EVENTCONDUCTOR_WEBHOOK_TOKEN` | (none) | The engine's webhook secret. |
+| `BATON_FLOWS_EVENTCONDUCTOR_API_KEY` | (none) | Sent as `X-Api-Key` to the engine's processes API (Run now, Recent runs), when it requires one. |
+| `BATON_FLOWS_EVENTCONDUCTOR_CONSOLE_URL` | (none) | The engine's console as a browser reaches it, linked under the runs. |
+
+## Running a Baton flow
+
+In the editor, Run now starts the published version of the flow (save and publish first; a draft
+in the page does not run) through the engine's processes API, with the variables in "Run
+variables" (a YAML or JSON object) and, optionally, a business key: a run that already has that
+key is answered instead of starting another, which makes a retried click harmless. Recent runs
+lists its last ten runs with their status and progress; their steps, variables and log are in
+EventConductor's console.
+
+A flow also starts the ways any EventConductor definition does: its `cronExpression` or
+`schedules`, its `triggers` (events, messages), a webhook through the engine's webhook gateway, or
+a `POST /workflow/api/processes` from another system.
+
+## Baton flows with Docker Compose
+
+`deploy/compose/compose.eventconductor.yaml` wires all of it:
+
+- the control plane writes the flows repository on the `baton-flows` volume and notifies the
+  engine (`BATON_FLOWS_WEBHOOK_TOKEN`, the engine's `WORKFLOW_GITIMPORT_WEBHOOKSECRET`);
+- the engine imports that volume as its Git repository 1 and calls api-mcp through the connection
+  `baton`, as the Keycloak client `eventconductor-flows` (`BATON_FLOWS_CLIENT_SECRET`), whose
+  service account has the realm role `flow-runner`;
+- api-mcp's operations gateway requires that role (`BATON_OPS_REQUIRED_ROLE`).
+
+```bash
+cd deploy/compose
+docker compose -f compose.yaml -f compose.eventconductor.yaml up --build
+```
+
+Then Flows and Flow editor in the console (http://localhost:8480), and EventConductor's console at
+http://localhost:8105 for the runs.
 
 ## Baton flows in GitOps
 

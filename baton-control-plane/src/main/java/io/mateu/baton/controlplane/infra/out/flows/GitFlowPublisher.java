@@ -77,15 +77,15 @@ public class GitFlowPublisher implements FlowPublisher {
                 log.info("Flows committed to {} at {}: {}", repository, revision, message);
             } else {
                 var head = git.getRepository().resolve("HEAD");
-                revision = head == null ? null : head.getName();
+                // An empty first commit, so the branch exists: the engine fails to import from a
+                // repository whose branch does not, and it may start before the first flow.
+                revision = head != null ? head.getName()
+                        : git.commit().setAuthor(AUTHOR).setCommitter(AUTHOR).setAllowEmpty(true)
+                                .setMessage("Flows: none yet").setSign(false).call().getName();
             }
         } catch (Exception e) {
             throw new IllegalStateException("The flows repository at " + repository + " could not be written: "
                     + e.getMessage(), e);
-        }
-        if (revision == null) {
-            // Nothing has ever been published and there is nothing to publish.
-            return new Result(null, false, null);
         }
         return new Result(revision, changed, changed ? notifyEngine() : null);
     }
