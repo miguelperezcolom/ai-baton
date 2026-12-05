@@ -23,6 +23,19 @@ description: "Common problems running Baton, what causes them and how to fix the
 | The agent does not use a tool or source | Check **Preview resolved configuration** on the agent: disabled or unreachable entries are dropped with a warning. Then improve the tool's or source's description, which is what the model reads. |
 | An MCP server's tools are missing | The runtime opens a new connection per prompt and skips a server that does not connect within 5 seconds. Use **Test connection** on the server's entry. |
 
+## Claude Code
+
+| Symptom | Cause and fix |
+|---|---|
+| "…'s own Claude Code: only they can use it" | You are not the account's `owner`. The owner is matched against the token's `preferred_username` or `sub`; check the spelling in the account. A route that sends other people to the agent gets them this refusal. |
+| "…which this runtime cannot reach" or "Claude Code could not be reached" | `baton-claude-code` is not running, or the control plane's `BATON_CLAUDE_CODE_URL` is wrong. In compose, start it with `--profile claude-code`. |
+| The answer says Claude Code ended without an answer, with "Invalid API key" or "/login" | The account's token is missing, expired or revoked. Run `claude setup-token` again in a terminal of your own and paste the new token. |
+| Every turn is refused with 503 | `baton-claude-code` has no `BATON_OIDC_JWKS_URI`, so it cannot verify tokens and runs nothing. |
+| "is still working on the previous message of this conversation" | One request per conversation at a time. Wait, or stop it. For long jobs, use `/task`. |
+| A task stays queued | The account's tasks run one after another; `/tasks` shows which one is running. When the account is at `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT`, a task waits for a free slot. |
+| A task is marked interrupted | `baton-claude-code` restarted while it ran. Its session is kept: ask again in the chat to continue. |
+| A private repository is not cloned | Set the account's GitHub token, and check the service's log: a clone that fails is reported in the first answer, not retried until the next turn. |
+
 ## APIs as MCP
 
 | Symptom | Cause and fix |

@@ -1,6 +1,6 @@
 ---
 title: "Architecture"
-description: "The three services, the catalogues, and how a chat request is resolved and answered."
+description: "The services, the catalogues, and how a chat request is resolved and answered."
 ---
 
 Baton is an open-source platform to run and govern AI agents. Agents are not code: they are
@@ -21,16 +21,19 @@ flowchart LR
   AM -->|/internal: APIs| CP
   AM -->|REST / SOAP| API[Your APIs]
   AG -->|chat| LLM[Models]
+  AG -->|turns, tasks| CC[Claude Code runner]
+  CC -->|/internal: accounts| CP
+  CC -->|claude CLI| SUB[A person's Claude subscription]
   CP --> DB[(PostgreSQL + pgvector)]
   EC[EventConductor] -->|AGENT step| WW[Workflow worker]
   WW -->|/internal| CP
 ```
 
-## The three Baton services
+## The Baton services
 
-Baton is three services built from one repository (`baton-control-plane`, `baton-agent`,
-`baton-api-mcp`). None of them sits behind a gateway that checks tokens for it: each one verifies
-the tokens it receives.
+Baton is four services built from one repository (`baton-control-plane`, `baton-agent`,
+`baton-api-mcp` and the optional `baton-claude-code`). None of them sits behind a gateway that
+checks tokens for it: each one verifies the tokens it receives.
 
 | Service | Default port | What it does |
 |---|---|---|
@@ -38,6 +41,7 @@ the tokens it receives.
 | Agent runtime (`baton-agent`) | 8095 | Runs the agents. Chat at `POST /ai/api/agent/stream` (SSE) and `POST /ai/api/agent/chat` (plain text); every agent over A2A at `/a2a/{agentId}`. |
 | Workflow worker (`baton-agent` with `SPRING_PROFILES_ACTIVE=workflow`) | 8096 | The same image, run as the durable worker for EventConductor's `AGENT` step. It reads tasks from Kafka and has its own PostgreSQL database. |
 | API MCP server (`baton-api-mcp`) | 8113 | Serves each entry of the "APIs as MCP" catalogue as an MCP server: Streamable HTTP at `/{id}/mcp` and SSE at `/{id}/sse`. |
+| Claude Code runner (`baton-claude-code`) | 8120 | Optional. Runs Claude Code, with a person's own Claude subscription, for the agents that use a [Claude Code account](/catalogues/claude-code-accounts/): chat turns and background tasks, in a persistent workspace per account. Internal: only the agent runtime calls it. |
 
 The agent runtime holds no agents of its own. For every prompt it asks the control plane which
 agent answers and with what configuration, so a change in the console applies to the next prompt
@@ -54,8 +58,11 @@ enabled flag: a disabled entry stays in the catalogue but is left out of what th
 - **APIs as MCP**: an existing REST API (OpenAPI) or SOAP service (WSDL), of which you pick
   operations to offer as tools, and how Baton authenticates to it. `baton-api-mcp` serves them.
 - **RAG sources**: a vector store collection and the embedding model it was embedded with.
+- **Claude Code accounts**: a person's own Claude subscription (the token from
+  `claude setup-token`), the repositories to clone and how Claude Code may work. Only its owner
+  may use it.
 - **Agents**: a system prompt, one model, MCP servers, RAG sources and peer agents it may call
-  over A2A.
+  over A2A; or, instead of all that, a Claude Code account.
 - **Routes**: rules that pick the agent for a prompt from who is asking and where from, and the
   guardrail agents to run around it.
 - **Budgets**: token caps per agent, model, user or tenant, per day or month.
