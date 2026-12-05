@@ -9,7 +9,8 @@ An agent is a system prompt, one model, and what it may reach.
 
 | Field (YAML) | Meaning |
 |---|---|
-| `llmId` (`llm`) | Required. The model it answers with. |
+| `llmId` (`llm`) | The model it answers with. Required unless it runs on Claude Code. |
+| `claudeCodeAccountId` (`claudeCode`) | Instead of a model: the [Claude Code account](/catalogues/claude-code-accounts/) it runs on. Only the account's owner may use the agent; its MCP servers, RAG sources and peers are ignored. |
 | `systemPrompt` | Required. |
 | `description` | What it does. Other agents read it to decide when to delegate to it, and it is the A2A Agent Card description. |
 | `mcpIds` (`mcp`) | MCP servers it may call. |

@@ -41,6 +41,7 @@ Actuator exposes `health`, `info` and `prometheus` under `/actuator`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `BATON_AGENT_URL` | `http://localhost:8095` | Agent runtime base URL. Peer and guardrail A2A URLs are this plus `/a2a/{agentId}`. |
+| `BATON_CLAUDE_CODE_URL` | `http://localhost:8120` | `baton-claude-code` base URL. A Claude Code agent is served this plus `/accounts/{account}`. |
 | `BATON_DEFAULT_AGENT_ID` | `assistant` | The agent that answers when no route matches and the request names no default. Also the id of the seeded agent. |
 | `BATON_USAGE_RETENTION_DAYS` | `90` | Days of token usage kept. Never less than 32. |
 | `BATON_USAGE_PURGE_CRON` | `0 30 3 * * *` | When old usage rows are deleted (Spring cron, with seconds). |
@@ -158,6 +159,23 @@ Readiness (`/actuator/health/readiness`) stays down until the runtime has reache
 | `BATON_OIDC_AUDIENCE` | | Required audience, when set. |
 | `BATON_OIDC_ROLES_CLAIM` | `realm_access.roles` | Claim path of the roles. |
 | `BATON_OIDC_TENANT_CLAIM` | `tenant` | Claim path of the tenant. |
+
+## Baton Claude Code runner
+
+`baton-claude-code`, `src/main/resources/application.yaml`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SERVER_PORT` | `8120` | HTTP port. |
+| `BATON_CONTROL_PLANE_URL` | `http://localhost:8110` | Where the accounts are read from. Use the internal address. |
+| `BATON_CLAUDE_CODE_ACCOUNTS_TTL` | `30s` | How long an account read is reused: how late a replaced token or a disabled account takes effect. |
+| `BATON_CLAUDE_CODE_BINARY` | `claude` | The CLI. |
+| `BATON_CLAUDE_CODE_WORKSPACES` | `/workspaces` | One directory per account: its `HOME` and its work tree. Keep it on a volume. |
+| `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT` | `2` | Requests that may run at once for one account. |
+| `BATON_CLAUDE_CODE_MAX_TURNS` | `8` | Requests that may run at once in total. |
+| `BATON_SERVICE_ACCOUNT_PREFIX` | `service-account-` | How a service's token (a flow) is told from a person's. |
+| `BATON_SERVICE_TOKEN` | | Sent on `/internal/**` calls. |
+| `BATON_OIDC_ISSUER`, `BATON_OIDC_JWKS_URI`, `BATON_OIDC_AUDIENCE` | | As for the agent runtime. Without the JWKS URI every request is refused (503). |
 
 ## Baton compose variables
 

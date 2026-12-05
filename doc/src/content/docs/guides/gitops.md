@@ -143,6 +143,34 @@ enabled: true
 An agent may also have an `outputSchema` (a JSON Schema object), which publishes it to
 EventConductor workflows. See [EventConductor](/guides/eventconductor/).
 
+An agent can run on a Claude Code account instead of a model: `claudeCode: <account id>` in place
+of `llm`. See [Claude Code accounts](/catalogues/claude-code-accounts/).
+
+## Baton GitOps claudecode example
+
+```yaml
+kind: claudecode
+id: anas-claude
+name: Ana's Claude Code
+owner: ana                        # the only user who may use it
+tokenEnv: ANA_CLAUDE_CODE_TOKEN   # from `claude setup-token`
+githubTokenEnv: ANA_GITHUB_TOKEN  # optional
+repositories:
+  - https://github.com/acme/shop.git
+model: opus
+permissionMode: ACCEPT_EDITS      # DEFAULT, ACCEPT_EDITS, PLAN, BYPASS_PERMISSIONS
+allowedTools: [Read, Edit, Write, Glob, Grep, "Bash(git:*)", "Bash(mvn:*)"]
+disallowedTools: ["Bash(rm:*)"]
+maxTurns: 50
+timeoutMinutes: 60
+appendSystemPrompt: Commit on a branch, never on main.
+allowServiceCallers: false
+enabled: true
+```
+
+Accounts are deleted after the agents, so an agent removed in the same commit as its account
+goes first.
+
 ## Baton GitOps budget and route examples
 
 ```yaml

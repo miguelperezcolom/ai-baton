@@ -191,6 +191,26 @@ Runs started from the console record who started them (`flow_run`, and the proce
 - user `dev` / `dev` with `baton-admin` and `baton-user`;
 - `sslRequired: none`, access tokens valid for 900 seconds.
 
+## Baton Claude Code authorization
+
+A [Claude Code account](/catalogues/claude-code-accounts/) is one person's subscription and runs a
+shell on the server, so it is guarded more tightly than an agent:
+
+- The control plane resolves an agent that runs on it only for the account's `owner` (the token's
+  `preferred_username` or `sub`). Anyone else, whatever route sent them, is refused.
+- `baton-claude-code` verifies the caller's token itself, like the agent runtime, and checks the
+  owner again. A peer agent forwards the original caller's token, so A2A gets the same check.
+- A Baton service's token (`service-account-…`, e.g. a flow step) is refused unless the account
+  sets `allowServiceCallers`.
+- The image runs as a non-root user, writing only to its `/workspaces` volume. Claude Code's
+  environment holds only `HOME`, `PATH`, the OAuth token and the GitHub token.
+- `/internal/claude-code-accounts` hands out the tokens in the clear, behind the service token,
+  as the other `/internal/**` endpoints. `baton-claude-code` itself is never published: in compose
+  it has no port on the host.
+
+`permissionMode` and the tool lists bound what Claude Code may do without asking; with no one to
+ask, anything else is refused. `BYPASS_PERMISSIONS` removes that bound.
+
 ## Before running Baton in production
 
 The compose stack is for development. Before anything shared:

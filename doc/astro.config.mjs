@@ -70,6 +70,7 @@ export default defineConfig({
 						{ label: 'Expose a REST API as tools', slug: 'tutorials/rest-api-as-tools' },
 						{ label: 'Expose a SOAP service as tools', slug: 'tutorials/soap-service-as-tools' },
 						{ label: 'Build a knowledge base', slug: 'tutorials/knowledge-base' },
+						{ label: 'Your Claude Code, remotely', slug: 'tutorials/remote-claude-code' },
 					],
 				},
 				{
@@ -81,6 +82,7 @@ export default defineConfig({
 						{ label: 'APIs as MCP', slug: 'catalogues/apis-as-mcp' },
 						{ label: 'RAG sources', slug: 'catalogues/rag-sources' },
 						{ label: 'Agents', slug: 'catalogues/agents' },
+						{ label: 'Claude Code accounts', slug: 'catalogues/claude-code-accounts' },
 						{ label: 'Routes and budgets', slug: 'catalogues/routes-and-budgets' },
 					],
 				},

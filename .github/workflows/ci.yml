@@ -44,7 +44,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        module: [baton-control-plane, baton-agent, baton-api-mcp]
+        module: [baton-control-plane, baton-agent, baton-api-mcp, baton-claude-code]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -74,6 +74,8 @@ jobs:
         with:
           context: .
           build-args: MODULE=${{ matrix.module }}
+          # baton-claude-code has its own stage (the CLI and a toolchain); the others are the last one.
+          target: ${{ matrix.module == 'baton-claude-code' && 'claude-code' || 'runtime' }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.tags.outputs.tags }}

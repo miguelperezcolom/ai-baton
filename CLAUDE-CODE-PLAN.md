@@ -1,7 +1,8 @@
 # Baton Claude Code — a personal Claude Code, run remotely, governed by Baton
 
-Status: proposal on branch `feat/claude-code-runner` (based on `feat/baton-flows`). Each phase
-will end green (`mvn verify`) in its own commit.
+Status: implemented on branch `feat/claude-code-runner` (based on `feat/baton-flows`), phases 1–5,
+each green (`mvn verify`) in its own commit. Pending: the end-to-end run with a real token, by the
+account owner. Docs: `catalogues/claude-code-accounts` and the tutorial `tutorials/remote-claude-code`.
 
 ## Goal
 
@@ -46,8 +47,8 @@ account is configured in Baton's console, and only its owner can use it.
    - optional `appendSystemPrompt`
    - `enabled`
 
-   It is editable in the console and declarable through GitOps (`kind: claude-code-account`,
-   with the secrets as `credentialEnv`). The console page explains how to get the token:
+   It is editable in the console and declarable through GitOps (`kind: claudecode`, with the
+   secrets as `tokenEnv` and `githubTokenEnv`). The console page explains how to get the token:
    `claude setup-token` on your own machine, then paste the result.
 
 3. **To the rest of Baton it is an agent.** `Agent` gets an `engine`, either `MODEL` (today's,

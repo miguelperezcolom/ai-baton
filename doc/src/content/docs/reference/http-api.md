@@ -29,12 +29,24 @@ operations endpoints. See [EventConductor](/guides/eventconductor/).
 | `POST /internal/usage` | Agent runtime | Records token usage. |
 | `GET /internal/api-mcps`, `GET /internal/api-mcps/{id}` | `baton-api-mcp` | The APIs to serve, with their decrypted secrets. |
 | `GET /internal/workflow-agents` | EventConductor | The agents published to workflows, with their output schemas. |
+| `GET /internal/claude-code-accounts`, `GET /internal/claude-code-accounts/{id}` | `baton-claude-code` | The accounts with their decrypted tokens. 409 for one that cannot run (disabled, no token). |
 | `GET /internal/flow-operations` | `baton-api-mcp` | What each enabled flow may call through the operations gateway: `{flowId: ["api/tool"]}`. |
 | `/internal/workflow-agent-executions/**` | Workflow worker | Resolution, authorization, RAG and usage for workflow executions. |
 | `/actuator/health/**`, `/actuator/prometheus` | Probes and metrics | |
 
 Every `/internal/**` call must carry `X-Baton-Service-Token`. Never publish these paths: the
 compose proxy answers 404 for them. See [Security](/guides/security/#the-baton-service-token).
+
+## Claude Code runner (`baton-claude-code`, port 8120)
+
+Internal: only the agent runtime calls it. Every call needs the caller's own bearer token, and
+only the account's owner is let through.
+
+| Method and path | What it does |
+|---|---|
+| `POST /accounts/{id}/turns` | One request to Claude Code. Body `{"conversation","message","systemPrompt"?}`. With `Accept: text/event-stream`, events `started`, `text`, `tool` (`{"name","summary"}`), `result` (`{"text","error","usage",…}`) or `error`; otherwise the whole answer as JSON. 401 without a valid token, 403 for anyone but the owner (or a service, unless the account allows it), 409 when the account cannot run or the conversation is busy, 503 when it cannot verify tokens. |
+| `POST /accounts/{id}/conversations/{conversation}/cancel` | Stops the request running in that conversation. |
+| `/actuator/health/**` | Readiness includes `claudeCli`: the CLI answers `--version`. |
 
 ## API MCP server (`baton-api-mcp`, port 8113)
 

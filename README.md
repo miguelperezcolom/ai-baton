@@ -78,6 +78,7 @@ and press Run now. See [Flows](doc/src/content/docs/guides/flows.md).
 | `baton-control-plane` | 8110 | Console, catalogues, GitOps, usage and budgets, the workflow agent catalogue |
 | `baton-agent` | 8095 | Chat (`/ai/api/agent/stream`) and A2A (`/a2a/{agentId}`). With the `workflow` profile it is the durable worker for EventConductor (8096) |
 | `baton-api-mcp` | 8113 | Each API in the catalogue as an MCP server at `/{id}/mcp` and `/{id}/sse` |
+| `baton-claude-code` | 8120 | Runs Claude Code with a person's own Claude subscription, for the agents that use a [Claude Code account](https://baton.mateu.io/catalogues/claude-code-accounts/). Opt-in in compose: `--profile claude-code` |
 
 In compose, Caddy serves the console and the chat on one address, Keycloak is the identity
 provider, PostgreSQL with pgvector stores the catalogues and the RAG vectors, and Ollama serves the
@@ -113,7 +114,7 @@ docker build --build-arg MODULE=baton-agent -t baton-agent .
 ```
 
 Images for `linux/amd64` and `linux/arm64` are published to GHCR from `main` and from version tags:
-`ghcr.io/miguelperezcolom/baton-control-plane`, `baton-agent` and `baton-api-mcp`.
+`ghcr.io/miguelperezcolom/baton-control-plane`, `baton-agent`, `baton-api-mcp` and `baton-claude-code`.
 
 ## Status
 
