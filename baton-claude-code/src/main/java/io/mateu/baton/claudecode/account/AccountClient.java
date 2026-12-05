@@ -52,6 +52,7 @@ public class AccountClient {
     record Cached(Account account, Instant at) {
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
     public AccountClient(@Value("${baton.claude-code.control-plane.url}") String controlPlaneUrl,
                          ServiceToken serviceToken,
                          @Value("${baton.claude-code.accounts.ttl:30s}") Duration ttl) {

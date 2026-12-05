@@ -11,7 +11,17 @@ import java.util.List;
 public record Account(String id, String name, String owner, List<String> repositories, String model,
                       String permissionMode, List<String> allowedTools, List<String> disallowedTools,
                       Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
-                      boolean allowServiceCallers, String token, String githubToken) {
+                      boolean allowServiceCallers, String token, String githubToken,
+                      int taskTimeoutMinutes, String notifyEmail, String notifyUrl) {
+
+    /** Without background-task settings: their defaults. */
+    public Account(String id, String name, String owner, List<String> repositories, String model,
+                   String permissionMode, List<String> allowedTools, List<String> disallowedTools,
+                   Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
+                   boolean allowServiceCallers, String token, String githubToken) {
+        this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
+                timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, 0, null, null);
+    }
 
     public Account {
         repositories = repositories == null ? List.of() : List.copyOf(repositories);
@@ -19,6 +29,9 @@ public record Account(String id, String name, String owner, List<String> reposit
         disallowedTools = disallowedTools == null ? List.of() : List.copyOf(disallowedTools);
         if (timeoutMinutes <= 0) {
             timeoutMinutes = 30;
+        }
+        if (taskTimeoutMinutes <= 0) {
+            taskTimeoutMinutes = 240;
         }
     }
 

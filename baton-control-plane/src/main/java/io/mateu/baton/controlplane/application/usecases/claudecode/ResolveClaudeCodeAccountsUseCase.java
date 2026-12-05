@@ -35,7 +35,8 @@ public class ResolveClaudeCodeAccountsUseCase {
                                             List<String> disallowedTools, Integer maxTurns,
                                             int timeoutMinutes, String appendSystemPrompt,
                                             boolean allowServiceCallers, String token,
-                                            String githubToken) {
+                                            String githubToken, int taskTimeoutMinutes,
+                                            String notifyEmail, String notifyUrl) {
         @Override
         public String toString() {
             return "ResolvedClaudeCodeAccount[" + id + ", owner=" + owner + "]";
@@ -97,6 +98,9 @@ public class ResolveClaudeCodeAccountsUseCase {
                 s.allowServiceCallers(),
                 cipher.decrypt(account.getToken().cipherText()),
                 account.getGithubToken().isSet()
-                        ? cipher.decrypt(account.getGithubToken().cipherText()) : null);
+                        ? cipher.decrypt(account.getGithubToken().cipherText()) : null,
+                s.taskTimeoutMinutes(),
+                s.notifyEmail(),
+                s.notifyUrl());
     }
 }

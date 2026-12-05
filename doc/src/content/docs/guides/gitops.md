@@ -165,6 +165,9 @@ maxTurns: 50
 timeoutMinutes: 60
 appendSystemPrompt: Commit on a branch, never on main.
 allowServiceCallers: false
+taskTimeoutMinutes: 480           # background tasks (/task)
+notifyUrl: https://ntfy.sh/ana-claude-tasks
+notifyEmail: ana@example.com
 enabled: true
 ```
 

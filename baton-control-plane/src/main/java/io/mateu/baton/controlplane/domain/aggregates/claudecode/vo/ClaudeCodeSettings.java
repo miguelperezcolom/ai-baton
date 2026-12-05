@@ -17,14 +17,29 @@ import java.util.List;
  * @param appendSystemPrompt  {@code --append-system-prompt}; null for none
  * @param allowServiceCallers whether a caller that is not the owner but a Baton service (a flow's
  *                            account) may use it. Off unless the owner turns it on.
+ * @param taskTimeoutMinutes  a background task still running after this is stopped: tasks are the
+ *                            long jobs, so they get longer than a chat turn
+ * @param notifyEmail         where to say that a background task ended; null for no email
+ * @param notifyUrl           a webhook (Slack, ntfy, your own) told when a background task ends;
+ *                            null for none
  */
 public record ClaudeCodeSettings(List<String> repositories, String model,
                                  ClaudeCodePermissionMode permissionMode,
                                  List<String> allowedTools, List<String> disallowedTools,
                                  Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
-                                 boolean allowServiceCallers) {
+                                 boolean allowServiceCallers, int taskTimeoutMinutes, String notifyEmail,
+                                 String notifyUrl) {
 
     public static final int DEFAULT_TIMEOUT_MINUTES = 30;
+    public static final int DEFAULT_TASK_TIMEOUT_MINUTES = 240;
+
+    /** Without background-task settings: their defaults. */
+    public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
+                              List<String> allowedTools, List<String> disallowedTools, Integer maxTurns,
+                              int timeoutMinutes, String appendSystemPrompt, boolean allowServiceCallers) {
+        this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
+                appendSystemPrompt, allowServiceCallers, DEFAULT_TASK_TIMEOUT_MINUTES, null, null);
+    }
 
     /** What a new account starts with: edits accepted, the usual build and git commands allowed. */
     public static final List<String> DEFAULT_ALLOWED_TOOLS = List.of(
@@ -48,6 +63,20 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
             throw new IllegalArgumentException("A turn cannot be given more than 24 hours");
         }
         appendSystemPrompt = blankToNull(appendSystemPrompt);
+        if (taskTimeoutMinutes <= 0) {
+            taskTimeoutMinutes = DEFAULT_TASK_TIMEOUT_MINUTES;
+        }
+        if (taskTimeoutMinutes > 24 * 60) {
+            throw new IllegalArgumentException("A background task cannot be given more than 24 hours");
+        }
+        notifyEmail = blankToNull(notifyEmail);
+        if (notifyEmail != null && !notifyEmail.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")) {
+            throw new IllegalArgumentException("'" + notifyEmail + "' is not an email address");
+        }
+        notifyUrl = blankToNull(notifyUrl);
+        if (notifyUrl != null && !notifyUrl.matches("https?://\\S+")) {
+            throw new IllegalArgumentException("The notification webhook must be an http(s) URL");
+        }
         for (var repository : repositories) {
             if (!repository.matches("(https://|ssh://|git@)\\S+")) {
                 throw new IllegalArgumentException("'" + repository + "' is not a git URL "

@@ -94,6 +94,13 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         this.claudeCode = claudeCode;
     }
 
+    private io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setClaudeCodeTasks(io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks) {
+        this.claudeCodeTasks = claudeCodeTasks;
+    }
+
     @Override
     public String run(AgentConfig config, String text, String contextId, String authorization, A2aHop hop) {
         return run(config, text, List.of(), contextId, authorization, hop);
@@ -177,6 +184,14 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         if (claudeCode == null) {
             throw new IllegalStateException("Agent " + config.agentId() + " runs on Claude Code, which this "
                     + "runtime cannot reach");
+        }
+        var command = claudeCodeTasks == null ? java.util.Optional.<String>empty()
+                : claudeCodeTasks.handle(config, authorization, message);
+        if (command.isPresent()) {
+            conversationStore.addExchange(sessionId, message, command.get());
+            prompts.tagResponse(observation, command.get());
+            PromptObservations.outcome(observation, "task_command");
+            return command.get();
         }
         var answer = claudeCode.call(config.claudeCode(), authorization, sessionId, message, config.systemPrompt());
         usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),

@@ -63,7 +63,13 @@ public class TurnRunner {
     }
 
     /** What the caller asks: the conversation it continues, the message, and the agent's own prompt. */
-    public record Turn(String conversation, String message, String agentSystemPrompt, String caller) {
+    public record Turn(String conversation, String message, String agentSystemPrompt, String caller,
+                       Integer timeoutMinutes) {
+
+        /** With the account's own timeout. */
+        public Turn(String conversation, String message, String agentSystemPrompt, String caller) {
+            this(conversation, message, agentSystemPrompt, caller, null);
+        }
     }
 
     /** A turn of that conversation is already running, or the account or the service is at its limit. */
@@ -156,8 +162,9 @@ public class TurnRunner {
         }
         var stderr = new StringBuilder();
         var stderrReader = Thread.ofVirtual().start(() -> drain(process, stderr));
-        var timeout = timers.schedule(() -> stop(current, "ran for more than " + account.timeoutMinutes()
-                + " minutes and was stopped"), account.timeoutMinutes(), TimeUnit.MINUTES);
+        int minutes = turn.timeoutMinutes() != null ? turn.timeoutMinutes() : account.timeoutMinutes();
+        var timeout = timers.schedule(() -> stop(current, "ran for more than " + minutes
+                + " minutes and was stopped"), minutes, TimeUnit.MINUTES);
         TurnEvent end = null;
         try {
             try (var stdin = process.getOutputStream()) {

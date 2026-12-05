@@ -23,6 +23,9 @@ class ClaudeCodeAccountManifestTest {
                 permissionMode: PLAN
                 allowedTools: [Read, "Bash(git:*)"]
                 maxTurns: 30
+                taskTimeoutMinutes: 600
+                notifyEmail: ana@example.com
+                notifyUrl: https://ntfy.sh/ana-tasks
                 """);
         files.put("my-code.yaml", """
                 kind: agent
@@ -39,6 +42,9 @@ class ClaudeCodeAccountManifestTest {
         assertThat(account.allowedTools()).containsExactly("Read", "Bash(git:*)");
         assertThat(account.maxTurns()).isEqualTo(30);
         assertThat(account.allowServiceCallers()).isNull();
+        assertThat(account.taskTimeoutMinutes()).isEqualTo(600);
+        assertThat(account.notifyEmail()).isEqualTo("ana@example.com");
+        assertThat(account.notifyUrl()).isEqualTo("https://ntfy.sh/ana-tasks");
         var agent = YamlCatalogueParser.parse(files, "test").agents().getFirst();
         assertThat(agent.claudeCode()).isEqualTo("mine");
         assertThat(agent.llm()).isNull();

@@ -95,6 +95,19 @@ public class AgentChatController {
         this.claudeCode = claudeCode;
     }
 
+    private io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setClaudeCodeTasks(io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks) {
+        this.claudeCodeTasks = claudeCodeTasks;
+    }
+
+    /** A background-task command (/task, /tasks, /cancel) answered, or empty when it is not one. */
+    private java.util.Optional<String> taskCommand(AgentConfig config, String authorization, String message) {
+        return claudeCodeTasks == null ? java.util.Optional.empty()
+                : claudeCodeTasks.handle(config, authorization, message);
+    }
+
     private io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode() {
         if (claudeCode == null) {
             throw new NoConfigurationException("This agent runs on Claude Code, which this runtime cannot reach.");
@@ -344,6 +357,13 @@ public class AgentChatController {
             if (config.claudeCode() != null) {
                 // Claude Code brings its own tools and keeps its own session: no MCP connections,
                 // no history to send, only the turn.
+                var command = taskCommand(config, authorization, message);
+                if (command.isPresent()) {
+                    conversationStore.addExchange(sessionId, message, command.get());
+                    tagResponse(observation, command.get());
+                    outcome(observation, "task_command");
+                    return command.get();
+                }
                 var answer = claudeCode().call(config.claudeCode(), authorization, sessionId, message,
                         config.systemPrompt());
                 var checked = checkOutput(config, answer.text().isBlank() ? "(no answer)" : answer.text(), authorization);
@@ -648,6 +668,18 @@ public class AgentChatController {
          * event (start, and end when the next thing happens), and the same ending as a model's.
          */
         private void runClaudeCode(AgentConfig config, String message) {
+            var command = taskCommand(config, authorization, message);
+            if (command.isPresent()) {
+                conversationStore.addExchange(sessionId, message, command.get());
+                Observation observation = this.observation;
+                if (observation != null) {
+                    tagResponse(observation, command.get());
+                    outcome(observation, "task_command");
+                }
+                int[] cumulative = conversationStore.getTotalTokens(sessionId);
+                finish(new LlmResult(command.get(), cumulative[0], cumulative[1], cumulative[2]));
+                return;
+            }
             synchronized (this) {
                 deltas = config.guardrailsOrNone().output().isEmpty();
             }

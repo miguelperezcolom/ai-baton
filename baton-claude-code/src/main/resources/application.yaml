@@ -9,6 +9,15 @@ server:
 spring:
   application:
     name: baton-claude-code
+  # Optional: emails an account's owner when a background task ends (the account's notifyEmail).
+  mail:
+    host: ${BATON_SMTP_HOST:}
+    port: ${BATON_SMTP_PORT:587}
+    username: ${BATON_SMTP_USERNAME:}
+    password: ${BATON_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${BATON_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${BATON_SMTP_STARTTLS:true}
   mvc:
     async:
       request-timeout: -1
@@ -31,6 +40,13 @@ baton:
     # Keycloak names a client-credentials token's user service-account-<client>: that is how a
     # Baton service (a flow) is told apart from a person.
     service-account-prefix: ${BATON_SERVICE_ACCOUNT_PREFIX:service-account-}
+    tasks:
+      # Background tasks an account may have waiting at once.
+      max-queued: ${BATON_CLAUDE_CODE_MAX_QUEUED_TASKS:20}
+      # A task that finds its account at its turn limit waits this long before trying again.
+      retry-busy: ${BATON_CLAUDE_CODE_TASK_RETRY:15s}
+    mail:
+      from: ${BATON_MAIL_FROM:baton@localhost}
 
   service-token: ${BATON_SERVICE_TOKEN:}
 

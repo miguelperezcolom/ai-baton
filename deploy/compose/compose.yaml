@@ -146,6 +146,12 @@ services:
     environment:
       <<: *baton-common
       BATON_CONTROL_PLANE_URL: http://control-plane:8110
+      # Optional: email when a background task ends (the account's "Notify email").
+      BATON_SMTP_HOST: ${BATON_SMTP_HOST:-}
+      BATON_SMTP_PORT: ${BATON_SMTP_PORT:-587}
+      BATON_SMTP_USERNAME: ${BATON_SMTP_USERNAME:-}
+      BATON_SMTP_PASSWORD: ${BATON_SMTP_PASSWORD:-}
+      BATON_MAIL_FROM: ${BATON_MAIL_FROM:-baton@localhost}
     volumes:
       - claude-code:/workspaces
 

@@ -344,7 +344,8 @@ public class ReconcileCatalogueUseCase {
                             : m.allowedTools(),
                     m.disallowedTools(), m.maxTurns(),
                     m.timeoutMinutes() == null ? 0 : m.timeoutMinutes(),
-                    m.appendSystemPrompt(), Boolean.TRUE.equals(m.allowServiceCallers()));
+                    m.appendSystemPrompt(), Boolean.TRUE.equals(m.allowServiceCallers()),
+                    m.taskTimeoutMinutes() == null ? 0 : m.taskTimeoutMinutes(), m.notifyEmail(), m.notifyUrl());
             if (!exists) {
                 createClaudeCode.handle(new io.mateu.baton.controlplane.application.usecases.claudecode.CreateClaudeCodeAccountCommand(m.id(), name, m.owner(),
                         m.description(), settings));

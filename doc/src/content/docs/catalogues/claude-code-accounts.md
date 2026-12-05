@@ -30,6 +30,9 @@ to keep within a personal subscription's terms.
 | `timeoutMinutes` | How long one request may run before it is stopped. Default 30, at most 24 h. |
 | `appendSystemPrompt` | Appended to Claude Code's system prompt, after the agent's own. |
 | `allowServiceCallers` | Off by default. When on, a Baton service (a flow step, whose token is a `service-account-…`) may also use it. |
+| `taskTimeoutMinutes` | How long one [background task](#background-tasks) may run. Default 240, at most 1440 (24 h). |
+| `notifyEmail` | Optional. Emailed when a background task ends. Needs the service's mail settings (`BATON_SMTP_HOST`). |
+| `notifyUrl` | Optional. A webhook POSTed to when a background task ends: a Slack incoming webhook, an ntfy topic, your own. |
 
 ## Get the token
 
@@ -71,6 +74,35 @@ Claude Code's environment holds only `HOME`, `PATH`, the OAuth token and `GH_TOK
 Baton service token, nor any other secret of the service. Every request is logged with who, which
 account, how long the prompt was, which tools it used, how long it took and how it ended. The
 prompt itself and the token are never logged.
+
+## Background tasks
+
+A chat turn lasts as long as the chat waits for it: close the panel and Claude Code stops. For the
+long jobs, give it a **task** instead. A task runs on the server whether or not anyone is still
+connected, as on a machine of your own that you left working.
+
+In the chat with a Claude Code agent:
+
+| Message | What it does |
+|---|---|
+| `/task <what to do>` | Queues the task and answers at once with its id. |
+| `/tasks` | The latest tasks: state, time, and what each running one is doing now. |
+| `/tasks <id>` | One task, with Claude Code's answer when it has ended. |
+| `/cancel <id>` | Cancels a waiting task, or stops a running one. |
+
+- An account's tasks run **one after another**, because they share its work tree. A chat turn can
+  still run beside one.
+- Each task is a Claude Code session of its own, in the same workspace and with the same settings
+  as a chat turn, and with its own time limit (`taskTimeoutMinutes`).
+- When a task ends, the account's `notifyEmail` and `notifyUrl` are told. The webhook body is JSON
+  with `text` (what Slack shows), `id`, `state`, `title`, `seconds` and `result`, up to 3,000
+  characters.
+- Tasks are kept on the account's volume (`/workspaces/{account}/tasks`). After a restart, waiting
+  tasks run again and a task that was running is marked *interrupted*. Its session is kept.
+- Usage is recorded when a task ends, against the agent it was asked through.
+- Programs can use the same tasks over HTTP, through the agent runtime's chat endpoints (the
+  commands above) or, inside the cluster, `baton-claude-code`'s `/accounts/{id}/tasks` (see
+  [HTTP endpoints](/reference/http-api/)).
 
 ## Claude Code accounts page
 

@@ -135,6 +135,19 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     @Help("Let a Baton service (a flow) use this account on your behalf. Off: only you.")
     boolean allowServiceCallers;
 
+    @Section("Background tasks")
+    @HiddenInList
+    @Help("A task (/task in the chat) still running after this is stopped. At most 1440 (24 h).")
+    int taskTimeoutMinutes = ClaudeCodeSettings.DEFAULT_TASK_TIMEOUT_MINUTES;
+
+    @HiddenInList
+    @Help("Told by email when a task ends. Needs the service's mail settings (BATON_SMTP_HOST).")
+    String notifyEmail;
+
+    @HiddenInList
+    @Help("Told by a POST when a task ends: a Slack incoming webhook, an ntfy topic, your own URL.")
+    String notifyUrl;
+
     @Section("Status")
     boolean enabled;
 
@@ -190,6 +203,9 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         timeoutMinutes = s.timeoutMinutes();
         appendSystemPrompt = s.appendSystemPrompt();
         allowServiceCallers = s.allowServiceCallers();
+        taskTimeoutMinutes = s.taskTimeoutMinutes();
+        notifyEmail = s.notifyEmail();
+        notifyUrl = s.notifyUrl();
         tokenStatus = dto.tokenSet() ? "set" : "missing";
         githubTokenStatus = dto.githubTokenSet() ? "set" : "missing";
         newToken = null;
@@ -216,7 +232,7 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     private ClaudeCodeSettings settings() {
         return new ClaudeCodeSettings(lines(repositories), model, permissionMode, lines(allowedTools),
                 lines(disallowedTools), maxTurns, timeoutMinutes, appendSystemPrompt,
-                allowServiceCallers);
+                allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl);
     }
 
     static List<String> lines(String text) {

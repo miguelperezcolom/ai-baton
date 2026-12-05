@@ -46,6 +46,9 @@ only the account's owner is let through.
 |---|---|
 | `POST /accounts/{id}/turns` | One request to Claude Code. Body `{"conversation","message","systemPrompt"?}`. With `Accept: text/event-stream`, events `started`, `text`, `tool` (`{"name","summary"}`), `result` (`{"text","error","usage",…}`) or `error`; otherwise the whole answer as JSON. 401 without a valid token, 403 for anyone but the owner (or a service, unless the account allows it), 409 when the account cannot run or the conversation is busy, 503 when it cannot verify tokens. |
 | `POST /accounts/{id}/conversations/{conversation}/cancel` | Stops the request running in that conversation. |
+| `POST /accounts/{id}/tasks` | Queues a [background task](/catalogues/claude-code-accounts/#background-tasks). Body `{"message","conversation"?,"systemPrompt"?,"agentId"?,"llmId"?,"model"?}`. 202 with the task and `ahead`; 429 when the account has too many waiting. |
+| `GET /accounts/{id}/tasks`, `GET /accounts/{id}/tasks/{task}` | The account's tasks, newest first; one task, with its `result`. |
+| `POST /accounts/{id}/tasks/{task}/cancel` | Cancels a waiting task, or stops a running one. |
 | `/actuator/health/**` | Readiness includes `claudeCli`: the CLI answers `--version`. |
 
 ## API MCP server (`baton-api-mcp`, port 8113)

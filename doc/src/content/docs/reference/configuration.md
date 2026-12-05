@@ -174,6 +174,10 @@ Readiness (`/actuator/health/readiness`) stays down until the runtime has reache
 | `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT` | `2` | Requests that may run at once for one account. |
 | `BATON_CLAUDE_CODE_MAX_TURNS` | `8` | Requests that may run at once in total. |
 | `BATON_SERVICE_ACCOUNT_PREFIX` | `service-account-` | How a service's token (a flow) is told from a person's. |
+| `BATON_CLAUDE_CODE_MAX_QUEUED_TASKS` | `20` | Background tasks an account may have waiting. |
+| `BATON_CLAUDE_CODE_TASK_RETRY` | `15s` | How long a task waits before trying again when its account is at its turn limit. |
+| `BATON_SMTP_HOST`, `BATON_SMTP_PORT` (`587`), `BATON_SMTP_USERNAME`, `BATON_SMTP_PASSWORD` | | Mail server for the accounts' `notifyEmail`. Unset: no email. `BATON_SMTP_AUTH` and `BATON_SMTP_STARTTLS` default to `true`. |
+| `BATON_MAIL_FROM` | `baton@localhost` | Sender of those emails. |
 | `BATON_SERVICE_TOKEN` | | Sent on `/internal/**` calls. |
 | `BATON_OIDC_ISSUER`, `BATON_OIDC_JWKS_URI`, `BATON_OIDC_AUDIENCE` | | As for the agent runtime. Without the JWKS URI every request is refused (503). |
 

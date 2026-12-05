@@ -154,6 +154,17 @@ public class TurnController {
     }
 
     Allowed authorize(String accountId, String authorization, TurnRequest request) {
+        if (request == null || request.conversation() == null || request.conversation().isBlank()
+                || request.message() == null) {
+            var who = authorize(accountId, authorization);
+            return who.problem() != null ? who
+                    : refuse(HttpStatus.BAD_REQUEST, "A turn needs a conversation and a message.");
+        }
+        return authorize(accountId, authorization);
+    }
+
+    /** The caller, verified, and the account, which must be theirs (or a service's, if allowed). */
+    Allowed authorize(String accountId, String authorization) {
         if (!tokens.configured()) {
             return refuse(HttpStatus.SERVICE_UNAVAILABLE, "baton-claude-code cannot verify tokens "
                     + "(BATON_OIDC_JWKS_URI is not set), so it runs nothing.");
@@ -163,10 +174,6 @@ public class TurnController {
             caller = tokens.verify(authorization);
         } catch (TokenVerifier.InvalidTokenException e) {
             return refuse(HttpStatus.UNAUTHORIZED, "A valid bearer token is required.");
-        }
-        if (request == null || request.conversation() == null || request.conversation().isBlank()
-                || request.message() == null) {
-            return refuse(HttpStatus.BAD_REQUEST, "A turn needs a conversation and a message.");
         }
         Account account;
         try {
@@ -184,7 +191,7 @@ public class TurnController {
         return new Allowed(account, caller, null);
     }
 
-    private static Allowed refuse(HttpStatus status, String message) {
+    static Allowed refuse(HttpStatus status, String message) {
         return new Allowed(null, null, ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
                 .body(new Problem(message)));
     }

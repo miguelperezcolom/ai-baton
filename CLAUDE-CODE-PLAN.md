@@ -1,6 +1,6 @@
 # Baton Claude Code — a personal Claude Code, run remotely, governed by Baton
 
-Status: implemented on branch `feat/claude-code-runner` (based on `feat/baton-flows`), phases 1–5,
+Status: implemented on branch `feat/claude-code-runner` (based on `feat/baton-flows`), phases 1–6,
 each green (`mvn verify`) in its own commit. Pending: the end-to-end run with a real token, by the
 account owner. Docs: `catalogues/claude-code-accounts` and the tutorial `tutorials/remote-claude-code`.
 
@@ -104,6 +104,7 @@ account is configured in Baton's console, and only its owner can use it.
 | 3 | `baton-claude-code` service | Module, security (JWT + owner), process runner, stream-json → events, sessions, workspace bootstrap (clone), cancel, usage |
 | 4 | Runtime forwarding | `baton-agent`: `CLAUDE_CODE` agents forward chat, A2A and workflow turns to the service |
 | 5 | Deploy + docs | Dockerfile target with the CLI, compose service and volume, Keycloak, docs page "Claude Code accounts" + a tutorial, `mvn verify`, end-to-end with a real token (by the account owner) |
+| 6 | Background tasks | `/task`, `/tasks`, `/cancel` in the chat: a per-account queue in `baton-claude-code` that runs whether or not anyone is connected, kept on the volume, recovered after a restart, with its own time limit, usage records and a notification (webhook, email) when each ends |
 
 ## Open points
 

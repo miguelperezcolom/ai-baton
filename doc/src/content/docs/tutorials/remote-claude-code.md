@@ -67,7 +67,22 @@ In the chat panel: "Run the tests of your-repo and tell me what fails". The pane
 Claude Code does ("Running mvn test", "Editing src/…") and then its answer. The next message
 continues the same session.
 
-From a program, with your own token:
+## 7. Leave it working
+
+For something long, make it a task: it keeps going after you close the chat, or your laptop.
+
+```text
+/task Update every dependency of your-repo to its latest version, fix what breaks, and open a pull request
+```
+
+The answer is the task's id. Later, from anywhere, `/tasks` shows what it is doing, and
+`/tasks <id>` shows its answer once it has finished. To be told when it ends, set the account's
+**Notify webhook**. For example, `https://ntfy.sh/<a-topic-of-yours>` sends a push to the ntfy
+app on your phone. Alternatively, set **Notify email** if the service has mail settings.
+
+## From a program
+
+With your own token:
 
 ```bash
 curl -N http://localhost:8480/ai/api/agent/stream \
