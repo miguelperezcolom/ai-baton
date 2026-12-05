@@ -19,6 +19,13 @@ public record Credentials(List<Map.Entry<String, String>> headers,
                           List<Map.Entry<String, String>> cookies,
                           SoapCodec.UsernameToken usernameToken) {
 
+    /** These credentials plus one more header: a header the caller asked to pass on, never a secret. */
+    public Credentials withHeader(String name, String value) {
+        var more = new java.util.ArrayList<>(headers);
+        more.add(Map.entry(name, value));
+        return new Credentials(List.copyOf(more), query, cookies, usernameToken);
+    }
+
     public static Credentials none() {
         return new Credentials(List.of(), List.of(), List.of(), null);
     }

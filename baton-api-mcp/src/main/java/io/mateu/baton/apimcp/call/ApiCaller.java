@@ -51,11 +51,17 @@ public class ApiCaller {
 
     /**
      * What the model is handed back: the text, and whether it is an answer or a failure.
-     * {@code status} is the HTTP status, or 0 when no answer came.
+     * {@code status} is the HTTP status, or 0 when no answer came. {@code body} is what the API
+     * itself answered, untouched and untruncated, for a caller that is a program rather than a
+     * model (the operations gateway); null when no answer came.
      */
-    public record Outcome(boolean ok, String text, int status) {
+    public record Outcome(boolean ok, String text, int status, String body) {
         public Outcome(boolean ok, String text) {
-            this(ok, text, 0);
+            this(ok, text, 0, null);
+        }
+
+        public Outcome(boolean ok, String text, int status) {
+            this(ok, text, status, null);
         }
     }
 
@@ -79,7 +85,8 @@ public class ApiCaller {
             }
             var request = build(baseUrl, credentials, operation, args);
             var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            var body = truncate(response.body());
+            var raw = response.body() == null ? "" : response.body();
+            var body = truncate(raw);
             log.info("{} {} answered {}", operation.method(), operation.pathTemplate(),
                     response.statusCode());
             if (response.statusCode() / 100 == 2) {
@@ -87,10 +94,10 @@ public class ApiCaller {
                         // A 204 is a successful call with nothing to read, and "" reads to a model
                         // as a failure it should retry.
                         ? "The call succeeded and returned no content."
-                        : body, response.statusCode());
+                        : body, response.statusCode(), raw);
             }
             return new Outcome(false, "The API answered HTTP " + response.statusCode()
-                    + (body.isBlank() ? "." : ": " + body), response.statusCode());
+                    + (body.isBlank() ? "." : ": " + body), response.statusCode(), raw);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return new Outcome(false, "The call was interrupted.");

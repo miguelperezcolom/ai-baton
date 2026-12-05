@@ -45,7 +45,7 @@ public record ApiMcpManifest(String id, String name, ApiKind apiKind, String bas
     /** The non-secret half of the authentication. The secret is {@code credentialEnv}. */
     public record AuthManifest(ApiAuthType type, String username, String keyName,
                                ApiKeyLocation keyIn, String tokenUrl, String clientId,
-                               String scope) {
+                               String scope, String audience) {
     }
 
     /**

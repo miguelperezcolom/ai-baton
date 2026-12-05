@@ -1,6 +1,7 @@
 package io.mateu.baton.controlplane.domain.aggregates.mcp;
 
 import io.mateu.baton.controlplane.domain.aggregates.shared.vo.Endpoint;
+import io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken;
 import io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpId;
 import io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpTransport;
 import io.mateu.baton.controlplane.domain.aggregates.shared.vo.Enabled;
@@ -35,6 +36,8 @@ public class Mcp {
     String description;
     Enabled enabled;
     Time created;
+    /** What the server receives of the caller's token; FORWARD when never set. */
+    McpCallerToken callerToken;
 
     public static Mcp of(McpId id, Name name, Endpoint endpoint, McpTransport transport,
                          Duration timeout, String description) {
@@ -58,6 +61,14 @@ public class Mcp {
         this.timeout = timeout;
         this.description = description;
         this.enabled = enabled;
+    }
+
+    public McpCallerToken getCallerToken() {
+        return callerToken == null ? McpCallerToken.forward() : callerToken;
+    }
+
+    public void callerToken(McpCallerToken callerToken) {
+        this.callerToken = callerToken == null ? McpCallerToken.forward() : callerToken;
     }
 
     public boolean isUsable() {

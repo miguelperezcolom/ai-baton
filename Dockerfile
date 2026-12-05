@@ -14,7 +14,7 @@ COPY baton-agent/pom.xml baton-agent/
 COPY baton-api-mcp/pom.xml baton-api-mcp/
 RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -q -pl ${MODULE} -am dependency:go-offline -DskipTests || true
-COPY docs docs
+COPY doc/src/content/docs doc/src/content/docs
 COPY baton-commons baton-commons
 COPY baton-control-plane baton-control-plane
 COPY baton-agent baton-agent

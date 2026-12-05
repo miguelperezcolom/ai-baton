@@ -50,6 +50,12 @@ public final class InMemoryRepositories {
         @Override public boolean existsById(ID id) { return rows.containsKey(id); }
     }
 
+    public static class Flows extends InMemory<io.mateu.baton.controlplane.domain.aggregates.flow.Flow,
+            io.mateu.baton.controlplane.domain.aggregates.flow.vo.FlowId>
+            implements io.mateu.baton.controlplane.application.out.repository.FlowRepository {
+        public Flows() { super(io.mateu.baton.controlplane.domain.aggregates.flow.Flow::getId); }
+    }
+
     public static class Agents extends InMemory<Agent, AgentId> implements AgentRepository {
         public Agents() { super(Agent::getId); }
     }

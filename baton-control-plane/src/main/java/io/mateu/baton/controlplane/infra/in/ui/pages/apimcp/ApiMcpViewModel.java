@@ -78,6 +78,12 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
             + "the OpenAPI document declares, or the WSDL's service address.")
     String baseUrl;
 
+    @Multiline
+    @HiddenInList
+    @Help("For whoever reads this catalogue. What a MODEL reads is each tool's own description, "
+            + "below.")
+    String description;
+
     @Section("Description document")
     @HiddenInList
     @Help("Where the OpenAPI document or WSDL is fetched from. Leave empty when you paste or "
@@ -98,11 +104,6 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
             + "above is only the base for relative imports in a WSDL.")
     String specContent;
 
-    @Multiline
-    @HiddenInList
-    @Help("For whoever reads this catalogue. What a MODEL reads is each tool's own description, "
-            + "below.")
-    String description;
 
     @Section("Authentication")
     @HiddenInList
@@ -127,19 +128,25 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
     ApiKeyLocation keyIn = ApiKeyLocation.HEADER;
 
     @HiddenInList
-    @Hidden("state.authType != 'OAUTH2_CLIENT_CREDENTIALS'")
+    @Hidden("state.authType != 'OAUTH2_CLIENT_CREDENTIALS' && state.authType != 'TOKEN_EXCHANGE'")
     @Help("The token endpoint, e.g. https://idp.example.com/realms/x/protocol/openid-connect/token")
     String tokenUrl;
 
     @HiddenInList
-    @Hidden("state.authType != 'OAUTH2_CLIENT_CREDENTIALS'")
+    @Hidden("state.authType != 'OAUTH2_CLIENT_CREDENTIALS' && state.authType != 'TOKEN_EXCHANGE'")
     @Help("The client secret is the secret below")
     String clientId;
 
     @HiddenInList
-    @Hidden("state.authType != 'OAUTH2_CLIENT_CREDENTIALS'")
+    @Hidden("state.authType != 'OAUTH2_CLIENT_CREDENTIALS' && state.authType != 'TOKEN_EXCHANGE'")
     @Help("Space-separated, optional")
     String scope;
+
+    @HiddenInList
+    @Hidden("state.authType != 'TOKEN_EXCHANGE'")
+    @Help("Who the exchanged token is for: in Keycloak, the API's client id. The caller's token is "
+            + "traded for one only this API accepts; the client secret is the secret below")
+    String audience;
 
     @ReadOnly
     @Help("Whether a secret is stored: the token, API key, password or client secret. It is "
@@ -314,6 +321,7 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
         tokenUrl = auth.tokenUrl();
         clientId = auth.clientId();
         scope = auth.scope();
+        audience = auth.audience();
         description = dto.description();
         credentialStatus = dto.credentialSet() ? "set" : "missing";
         newSecret = null;
@@ -353,7 +361,7 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
     }
 
     private ApiAuth auth() {
-        return new ApiAuth(authType, username, keyName, keyIn, tokenUrl, clientId, scope);
+        return new ApiAuth(authType, username, keyName, keyIn, tokenUrl, clientId, scope, audience);
     }
 
     private static String blankToNull(String s) {

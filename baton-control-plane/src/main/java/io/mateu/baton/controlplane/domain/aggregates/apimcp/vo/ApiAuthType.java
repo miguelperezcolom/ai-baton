@@ -21,6 +21,11 @@ public enum ApiAuthType {
     OAUTH2_CLIENT_CREDENTIALS,
     /** The bearer token of the person (or agent) calling the tool, passed through as it came. */
     FORWARD_CALLER,
+    /**
+     * The caller's token exchanged (RFC 8693) at tokenUrl, as client clientId + secret, for one
+     * meant for audience only: the API sees the same person, and the token works nowhere else.
+     */
+    TOKEN_EXCHANGE,
     /** SOAP only: a WS-Security UsernameToken (username + secret) in the SOAP header. */
     WS_SECURITY
 }

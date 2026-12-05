@@ -32,6 +32,8 @@ public class McpDBRepository implements McpRepository {
         e.setDescription(mcp.getDescription());
         e.setEnabled(mcp.getEnabled().value());
         e.setCreated(mcp.getCreated().value());
+        e.setCallerToken(mcp.getCallerToken().mode().name());
+        e.setTokenAudience(mcp.getCallerToken().audience());
         entities.save(e);
         return mcp;
     }
@@ -65,6 +67,7 @@ public class McpDBRepository implements McpRepository {
                 Duration.ofSeconds(e.getTimeoutSeconds()),
                 e.getDescription(),
                 new Enabled(e.isEnabled()),
-                new Time(e.getCreated()));
+                new Time(e.getCreated()),
+                io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken.of(e.getCallerToken(), e.getTokenAudience()));
     }
 }

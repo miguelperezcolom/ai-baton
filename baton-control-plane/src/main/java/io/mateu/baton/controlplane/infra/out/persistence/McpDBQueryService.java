@@ -57,7 +57,7 @@ public class McpDBQueryService implements McpQueryService {
     static McpDto toDto(McpEntity e) {
         return new McpDto(e.getId(), e.getName(), e.getUrl(),
                 McpTransport.valueOf(e.getTransport()), e.getTimeoutSeconds(),
-                e.getDescription(), e.isEnabled(), e.getCreated());
+                e.getDescription(), e.isEnabled(), e.getCreated(), e.getCallerToken(), e.getTokenAudience());
     }
 
     static McpRow toRow(McpEntity e) {

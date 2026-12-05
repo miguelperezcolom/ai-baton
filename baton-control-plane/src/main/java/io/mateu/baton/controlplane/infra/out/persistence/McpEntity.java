@@ -32,4 +32,7 @@ public class McpEntity {
     String description;
     boolean enabled;
     LocalDateTime created;
+    @Column(nullable = false)
+    String callerToken = "FORWARD";
+    String tokenAudience;
 }

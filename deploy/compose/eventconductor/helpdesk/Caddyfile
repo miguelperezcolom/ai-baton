@@ -1,0 +1,18 @@
+# A stand-in for a helpdesk's REST API, so the example flow has something to call: POST /tickets
+# answers 201 with a new ticket id. Its OpenAPI description is in catalogue/api-helpdesk.yaml.
+{
+	auto_https off
+	admin off
+}
+
+:8090 {
+	@create {
+		method POST
+		path /tickets
+	}
+	handle @create {
+		header Content-Type application/json
+		respond `{"id":"HD-{http.request.uuid}","status":"open"}` 201
+	}
+	respond 404
+}

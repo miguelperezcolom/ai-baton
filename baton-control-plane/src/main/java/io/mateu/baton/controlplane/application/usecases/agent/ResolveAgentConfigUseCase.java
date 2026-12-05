@@ -61,8 +61,12 @@ public class ResolveAgentConfigUseCase {
                               String apiKey) {
     }
 
+    /**
+     * {@code callerToken} is FORWARD, EXCHANGE or NONE: what the agent passes the server of the
+     * caller's token; {@code tokenAudience} is who an exchanged one is for.
+     */
     public record ResolvedMcp(String id, String name, String url, String transport,
-                              long timeoutSeconds) {
+                              long timeoutSeconds, String callerToken, String tokenAudience) {
     }
 
     /**
@@ -160,7 +164,8 @@ public class ResolveAgentConfigUseCase {
             }
             mcps.add(new ResolvedMcp(mcp.getId().value(), mcp.getName().value(),
                     mcp.getEndpoint().value(), mcp.getTransport().name(),
-                    mcp.getTimeout().toSeconds()));
+                    mcp.getTimeout().toSeconds(), mcp.getCallerToken().mode().name(),
+                    mcp.getCallerToken().audience()));
         }
 
         var rags = new ArrayList<ResolvedRag>();

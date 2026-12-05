@@ -70,6 +70,12 @@ baton:
   security:
     # The role a person needs to talk to an agent. Empty: anyone with a valid token.
     user-role: ${BATON_USER_ROLE:}
+  # The confidential client an MCP server's token is exchanged as (RFC 8693), for servers whose
+  # catalogue entry says EXCHANGE. Unset: those servers get no token, and so no tools.
+  token-exchange:
+    token-url: ${BATON_TOKEN_EXCHANGE_TOKEN_URL:}
+    client-id: ${BATON_TOKEN_EXCHANGE_CLIENT_ID:}
+    client-secret: ${BATON_TOKEN_EXCHANGE_CLIENT_SECRET:}
   # Agent-to-agent. Every replica serves every agent at /a2a/{agentId} (card at
   # /a2a/{agentId}/.well-known/agent-card.json, JSON-RPC message/send on POST).
   a2a:

@@ -24,6 +24,8 @@ public class UpdateMcpUseCase {
         mcp.update(new Name(command.name()), new Endpoint(command.url()), command.transport(),
                 Duration.ofSeconds(command.timeoutSeconds() == null ? 60 : command.timeoutSeconds()),
                 command.description(), new Enabled(command.enabled()));
+        mcp.callerToken(io.mateu.baton.controlplane.domain.aggregates.mcp.vo.McpCallerToken.of(
+                command.callerToken(), command.tokenAudience()));
         repository.save(mcp);
     }
 }

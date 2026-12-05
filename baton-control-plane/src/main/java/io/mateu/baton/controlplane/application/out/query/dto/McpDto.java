@@ -12,5 +12,7 @@ public record McpDto(
         long timeoutSeconds,
         String description,
         boolean enabled,
-        LocalDateTime created) {
+        LocalDateTime created,
+        String callerToken,
+        String tokenAudience) {
 }

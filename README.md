@@ -13,10 +13,13 @@ or as a step of a business process in [EventConductor](https://github.com/miguel
   Answers stream to the console's chat panel, and agents call each other over A2A.
 - **APIs as MCP.** Point Baton at an OpenAPI document or a WSDL (by URL, pasted or uploaded), tick
   the operations to offer, and any MCP client can call them as tools. Bearer, API key, basic,
-  OAuth2 client credentials, the caller's own token or WS-Security; each tool can be restricted to
-  roles.
+  OAuth2 client credentials, the caller's own token (as it came or exchanged for the API's
+  audience, RFC 8693) or WS-Security; each tool can be restricted to roles.
 - **Workflows.** Agents with an output schema are published to EventConductor's `AGENT` step and run
   by a durable worker. The process gets JSON it can branch on.
+- **Flows.** Automations drawn in the console (EventConductor's graph editor) or kept in GitOps:
+  triggers, agents, catalogued API operations (called through Baton, which holds the credentials),
+  branches. Baton publishes them to EventConductor through Git and runs them from the editor.
 - **Secure by default.** OIDC sign-in, role checks in every service, encrypted credentials, and a
   service token between the services. No gateway is needed.
 
@@ -61,7 +64,12 @@ curl -X POST http://localhost:8105/workflow/api/processes -H 'Content-Type: appl
        "customer":"Acme Corp","subject":"Cannot log in","body":"None of our users can log in since 8am. We cannot work at all."}}'
 ```
 
-See [docs/eventconductor.md](docs/eventconductor.md).
+See [EventConductor](doc/src/content/docs/guides/eventconductor.md).
+
+The same compose file adds a flow, `support-to-helpdesk`: the agent triages the ticket, a
+catalogued Helpdesk API (a stand-in in compose) opens it for the team the agent chose, and the
+flow branches on urgency. Open Flow editor in the console, choose it, Load, give it Run variables
+and press Run now. See [Flows](doc/src/content/docs/guides/flows.md).
 
 ## Architecture
 
@@ -77,14 +85,23 @@ models.
 
 ## Documentation
 
-- [Overview](docs/overview.md)
-- [Quickstart](docs/quickstart.md)
-- [Catalogues](docs/catalogues.md)
-- [Routing, guardrails and budgets](docs/routing-guardrails-budgets.md)
-- [GitOps](docs/gitops.md)
-- [Security](docs/security.md)
-- [EventConductor](docs/eventconductor.md)
-- [Configuration reference](docs/configuration.md)
+Published at **https://baton.mateu.io**. It is an Astro Starlight site in [`doc/`](doc); run it locally:
+
+```bash
+cd doc && npm install && npm run dev
+```
+
+Start with:
+
+- [Introduction](doc/src/content/docs/guides/introduction.md) and [Architecture](doc/src/content/docs/guides/architecture.md)
+- [Quickstart](doc/src/content/docs/guides/quickstart.md) and [a tour of the console](doc/src/content/docs/guides/console.md)
+- Tutorials: [your first agent](doc/src/content/docs/tutorials/first-agent.md), [a REST API as tools](doc/src/content/docs/tutorials/rest-api-as-tools.md), [a SOAP service as tools](doc/src/content/docs/tutorials/soap-service-as-tools.md), [a knowledge base](doc/src/content/docs/tutorials/knowledge-base.md)
+- [Catalogues](doc/src/content/docs/catalogues/index.md)
+- Guides: [routing, guardrails and budgets](doc/src/content/docs/guides/routing-guardrails-budgets.md), [GitOps](doc/src/content/docs/guides/gitops.md), [security](doc/src/content/docs/guides/security.md), [EventConductor](doc/src/content/docs/guides/eventconductor.md), [flows](doc/src/content/docs/guides/flows.md)
+- Reference: [configuration](doc/src/content/docs/reference/configuration.md), [HTTP API](doc/src/content/docs/reference/http-api.md), [troubleshooting](doc/src/content/docs/reference/troubleshooting.md)
+
+The same pages are bundled into the control plane and seeded into the `baton-docs` RAG source, so
+the default assistant can answer questions about Baton.
 
 ## Building
 
