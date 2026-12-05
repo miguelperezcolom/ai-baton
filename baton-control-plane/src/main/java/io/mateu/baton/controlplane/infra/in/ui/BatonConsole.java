@@ -65,6 +65,11 @@ public class BatonConsole {
     @Label("APIs as MCP")
     ApiMcpCrudOrchestrator apisAsMcp;
 
+    /** People's own Claude subscriptions, run as Claude Code by baton-claude-code. */
+    @Menu
+    @Label("Claude Code accounts")
+    io.mateu.baton.controlplane.infra.in.ui.pages.claudecode.ClaudeCodeAccountCrudOrchestrator claudeCodeAccounts;
+
     @Menu
     @Label("RAG sources")
     RagCrudOrchestrator ragSources;
