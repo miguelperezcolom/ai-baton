@@ -58,6 +58,7 @@ export default defineConfig({
 					label: 'Getting started',
 					items: [
 						{ label: 'Introduction', slug: 'guides/introduction' },
+						{ label: 'Baton compared', slug: 'guides/comparison' },
 						{ label: 'Quickstart', slug: 'guides/quickstart' },
 						{ label: 'Architecture', slug: 'guides/architecture' },
 						{ label: 'The console', slug: 'guides/console' },

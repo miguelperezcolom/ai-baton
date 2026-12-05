@@ -60,8 +60,9 @@ the answer.
 | Claude Code runner | Optional. Runs Claude Code with a person's own Claude subscription, for chat and background tasks. |
 | Compose stack | PostgreSQL with pgvector, Keycloak, Ollama, Caddy, and optionally EventConductor. |
 
-Next: the [Quickstart](/guides/quickstart/), or [Architecture](/guides/architecture/) for how a
-request flows through these pieces.
+Next: the [Quickstart](/guides/quickstart/), [Architecture](/guides/architecture/) for how a
+request flows through these pieces, or [Baton compared](/guides/comparison/) for how it relates to
+AI gateways, MCP gateways, agent builders and cloud agent platforms.
 
 ## Status
 
