@@ -34,8 +34,10 @@ public class AgentEntity {
     String name;
     @Column(length = 32768, nullable = false)
     String systemPrompt;
-    @Column(nullable = false)
+    /** Null for an agent that runs on a Claude Code account. */
     String llmId;
+
+    String claudeCodeAccountId;
     @Column(length = 4096)
     String mcpIds;
     @Column(length = 4096)

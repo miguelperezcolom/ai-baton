@@ -75,7 +75,7 @@ public class AgentConfigController {
         return new ResolveByContextUseCase.RequestContext(
                 request.userId(), request.roles() == null ? List.of() : request.roles(),
                 request.tenant(), request.locale(), request.route(), request.channel(),
-                request.defaultAgentId());
+                request.defaultAgentId(), request.username());
     }
 
     private ResponseEntity<?> answer(String agentId, java.util.function.Supplier<?> resolve) {

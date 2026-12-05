@@ -24,6 +24,12 @@ class ClaudeCodeAccountManifestTest {
                 allowedTools: [Read, "Bash(git:*)"]
                 maxTurns: 30
                 """);
+        files.put("my-code.yaml", """
+                kind: agent
+                id: my-code
+                systemPrompt: You work on my repositories.
+                claudeCode: mine
+                """);
 
         var account = YamlCatalogueParser.parse(files, "test").claudeCodeAccounts().getFirst();
 
@@ -33,5 +39,8 @@ class ClaudeCodeAccountManifestTest {
         assertThat(account.allowedTools()).containsExactly("Read", "Bash(git:*)");
         assertThat(account.maxTurns()).isEqualTo(30);
         assertThat(account.allowServiceCallers()).isNull();
+        var agent = YamlCatalogueParser.parse(files, "test").agents().getFirst();
+        assertThat(agent.claudeCode()).isEqualTo("mine");
+        assertThat(agent.llm()).isNull();
     }
 }

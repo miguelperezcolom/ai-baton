@@ -55,6 +55,17 @@ public class ResolveAgentConfigUseCase {
     @Value("${baton.a2a-base-url:http://baton-agent:8095}")
     String a2aBaseUrl = "http://baton-agent:8095";
 
+    /** Where {@code baton-claude-code} runs the agents that are Claude Code. */
+    @Value("${baton.claude-code-base-url:http://baton-claude-code:8120}")
+    String claudeCodeBaseUrl = "http://baton-claude-code:8120";
+
+    /** Field-injected so the constructor stays as it was; only Claude Code agents need it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    io.mateu.baton.controlplane.application.out.repository.ClaudeCodeAccountRepository claudeCodeAccounts;
+
+    /** The provider name of the {@link ResolvedLlm} a Claude Code agent is given in place of a model. */
+    public static final String CLAUDE_CODE_PROVIDER = "CLAUDE_CODE";
+
     /** An LLM with its key in the clear. Never leaves this service except to the config endpoint. */
     public record ResolvedLlm(String id, String name, String provider, String model,
                               String baseUrl, Double temperature, Integer maxTokens,
@@ -102,14 +113,40 @@ public class ResolveAgentConfigUseCase {
         }
     }
 
+    /**
+     * The Claude Code account a Claude Code agent runs on: where to send its turns ({@code url}),
+     * and who may use it. No token: {@code baton-claude-code} fetches that itself.
+     */
+    public record ResolvedClaudeCode(String accountId, String accountName, String owner,
+                                     boolean allowServiceCallers, String url) {
+
+        /** The owner, or (when the owner allowed it) a Baton service acting for them. */
+        public boolean mayBeUsedBy(String username, String subject, boolean service) {
+            return owner.equals(username) || owner.equals(subject) || (service && allowServiceCallers);
+        }
+    }
+
+    /**
+     * {@code claudeCode} is null for an agent that calls its model. For one that is Claude Code it
+     * is where to send the turn, and {@code llm} is a stand-in ({@code CLAUDE_CODE} provider, no
+     * key) so that usage and budgets still have an id to count against.
+     */
     public record Resolved(String agentId, String agentName, String agentDescription,
                            String systemPrompt, ResolvedLlm llm, List<ResolvedMcp> mcps,
                            List<ResolvedRag> rags, List<ResolvedPeer> peers,
-                           ResolvedGuardrails guardrails, List<String> warnings, Map<String, Object> outputSchema) {
+                           ResolvedGuardrails guardrails, List<String> warnings, Map<String, Object> outputSchema,
+                           ResolvedClaudeCode claudeCode) {
+        public Resolved(String agentId, String agentName, String agentDescription, String systemPrompt,
+                        ResolvedLlm llm, List<ResolvedMcp> mcps, List<ResolvedRag> rags, List<ResolvedPeer> peers,
+                        ResolvedGuardrails guardrails, List<String> warnings, Map<String, Object> outputSchema) {
+            this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails,
+                    warnings, outputSchema, null);
+        }
+
         public Resolved(String agentId, String agentName, String agentDescription, String systemPrompt,
                         ResolvedLlm llm, List<ResolvedMcp> mcps, List<ResolvedRag> rags, List<ResolvedPeer> peers,
                         ResolvedGuardrails guardrails, List<String> warnings) {
-            this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails, warnings, null);
+            this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails, warnings, null, null);
         }
 
         /** The same configuration, with the guardrails of the route that chose it. */
@@ -117,7 +154,7 @@ public class ResolveAgentConfigUseCase {
             var all = new ArrayList<>(warnings);
             all.addAll(moreWarnings);
             return new Resolved(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags,
-                    peers, guardrails, List.copyOf(all), outputSchema);
+                    peers, guardrails, List.copyOf(all), outputSchema, claudeCode);
         }
     }
 
@@ -134,6 +171,10 @@ public class ResolveAgentConfigUseCase {
         }
 
         var warnings = new ArrayList<String>();
+
+        if (agent.runsOnClaudeCode()) {
+            return claudeCode(agent);
+        }
 
         Llm llm = llmRepository.findById(agent.getLlmId())
                 .orElseThrow(() -> new AgentNotUsableException(
@@ -229,6 +270,47 @@ public class ResolveAgentConfigUseCase {
                         llm.getSampling().temperature(), llm.getSampling().maxTokens(),
                         cipher.decrypt(llm.getCredential().cipherText())),
                 mcps, rags, peers, ResolvedGuardrails.none(), warnings, agent.getOutputSchema());
+    }
+
+    /**
+     * A Claude Code agent: the account it runs on, and nothing of the model world. Its MCP servers,
+     * RAG sources and peers are not offered (Claude Code brings its own tools); the guardrails of a
+     * route still apply.
+     */
+    private Resolved claudeCode(Agent agent) {
+        var agentId = agent.getId().value();
+        if (claudeCodeAccounts == null) {
+            throw new AgentNotUsableException("Agent '" + agentId + "' runs on Claude Code, which this "
+                    + "control plane does not offer");
+        }
+        var account = claudeCodeAccounts.findById(agent.getClaudeCodeAccountId())
+                .orElseThrow(() -> new AgentNotUsableException("Agent '" + agentId
+                        + "' runs on Claude Code account '" + agent.getClaudeCodeAccountId()
+                        + "', which is not in the catalogue"));
+        if (!account.getEnabled().value()) {
+            throw new AgentNotUsableException("Agent '" + agentId + "' runs on Claude Code account '"
+                    + account.getId() + "', which is disabled");
+        }
+        if (!account.getToken().isSet()) {
+            throw new AgentNotUsableException("Agent '" + agentId + "' runs on Claude Code account '"
+                    + account.getId() + "', which has no token yet: its owner runs `claude setup-token` "
+                    + "and pastes the result");
+        }
+        var warnings = new ArrayList<String>();
+        if (!agent.getMcpIds().isEmpty() || !agent.getRagIds().isEmpty() || !agent.getPeerAgentIds().isEmpty()) {
+            warnings.add("Claude Code brings its own tools: the agent's MCP servers, RAG sources and "
+                    + "peer agents are not offered to it");
+        }
+        var settings = account.getSettings();
+        var accountId = account.getId().value();
+        return new Resolved(agentId, agent.getName().value(), agent.getDescription(),
+                agent.getSystemPrompt().value(),
+                new ResolvedLlm("claude-code:" + accountId, account.getName().value(), CLAUDE_CODE_PROVIDER,
+                        settings.model() == null ? "claude-code" : settings.model(), null, null, null, null),
+                List.of(), List.of(), List.of(), ResolvedGuardrails.none(), warnings, agent.getOutputSchema(),
+                new ResolvedClaudeCode(accountId, account.getName().value(), account.getOwner(),
+                        settings.allowServiceCallers(),
+                        claudeCodeBaseUrl.replaceAll("/+$", "") + "/accounts/" + accountId));
     }
 
     /** The A2A endpoint an agent answers at. */

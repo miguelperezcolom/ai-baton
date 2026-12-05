@@ -41,6 +41,7 @@ public class CatalogueReferenceOptions implements LookupOptionsSupplier, LookupL
     final McpQueryService mcps;
     final RagQueryService rags;
     final AgentQueryService agents;
+    final io.mateu.baton.controlplane.application.out.query.ClaudeCodeAccountQueryService claudeCodeAccounts;
 
     @Override
     public ListingData<Option> search(String fieldId, String searchText, Pageable pageable,
@@ -49,6 +50,8 @@ public class CatalogueReferenceOptions implements LookupOptionsSupplier, LookupL
             case "llmId" -> options(llms.findAll(searchText, null, pageable),
                     r -> option(r.id(), r.name(), r.provider().toLowerCase() + " · " + r.model(),
                             r.status(), "Usable"));
+            case "claudeCodeAccountId" -> options(claudeCodeAccounts.findAll(searchText, null, pageable),
+                    r -> option(r.id(), r.name(), r.owner() + " · " + r.model(), r.status(), "Enabled"));
             case "mcpIds" -> options(mcps.findAll(searchText, null, pageable),
                     r -> option(r.id(), r.name(), r.url(), r.status(), "Enabled"));
             case "ragIds" -> options(rags.findAll(searchText, null, pageable),
@@ -77,6 +80,7 @@ public class CatalogueReferenceOptions implements LookupOptionsSupplier, LookupL
     public String label(String fieldId, Object id, HttpRequest httpRequest) {
         var label = switch (fieldId) {
             case "llmId" -> llms.getLabel((String) id);
+            case "claudeCodeAccountId" -> claudeCodeAccounts.getLabel((String) id);
             case "mcpIds" -> mcps.getLabel((String) id);
             case "ragIds" -> rags.getLabel((String) id);
             case "targetAgentId", "peerAgentIds", "inputGuardrailAgentIds",

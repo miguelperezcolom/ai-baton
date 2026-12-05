@@ -64,12 +64,19 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
     String description;
 
     @Section("Model")
-    @NotEmpty
     @Lookup(search = CatalogueReferenceOptions.class, label = CatalogueReferenceOptions.class)
     @Label("LLM")
     @Help("An LLM from the LLM catalogue. Unlike a missing tool, a missing model leaves "
-            + "nothing to answer with, so an agent is not served without a usable one.")
+            + "nothing to answer with, so an agent is not served without a usable one. Not needed "
+            + "when the agent runs on a Claude Code account.")
     String llmId;
+
+    @Lookup(search = CatalogueReferenceOptions.class, label = CatalogueReferenceOptions.class)
+    @Label("Claude Code account")
+    @Help("Instead of a model: run this agent as Claude Code with a person's own subscription. "
+            + "Only that account's owner can then use the agent, and its MCP servers and RAG "
+            + "sources do not apply (Claude Code brings its own tools). Leave empty for a model.")
+    String claudeCodeAccountId;
 
     @Section("Instructions")
     @NotEmpty
@@ -118,12 +125,18 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
 
     public String create(HttpRequest httpRequest) {
         return createAgentUseCase.handle(new CreateAgentCommand(newId, name, systemPrompt, llmId,
-                mcpIds, ragIds, peerAgentIds, description, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema)));
+                mcpIds, ragIds, peerAgentIds, description, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema),
+                blankToNull(claudeCodeAccountId)));
     }
 
     public void save(HttpRequest httpRequest) {
         updateAgentUseCase.handle(new UpdateAgentCommand(id, name, systemPrompt, llmId,
-                mcpIds, ragIds, peerAgentIds, description, enabled, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema)));
+                mcpIds, ragIds, peerAgentIds, description, enabled, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema),
+                blankToNull(claudeCodeAccountId)));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     /**
@@ -137,9 +150,16 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
         try {
             var resolved = resolveAgentConfigUseCase.handle(id);
             var sb = new StringBuilder();
-            sb.append("LLM: ").append(resolved.llm().name())
-                    .append(" (").append(resolved.llm().provider()).append('/')
-                    .append(resolved.llm().model()).append(")\n");
+            if (resolved.claudeCode() != null) {
+                sb.append("Claude Code: account ").append(resolved.claudeCode().accountName())
+                        .append(", owner ").append(resolved.claudeCode().owner())
+                        .append(", model ").append(resolved.llm().model()).append('\n')
+                        .append("Runs at ").append(resolved.claudeCode().url()).append('\n');
+            } else {
+                sb.append("LLM: ").append(resolved.llm().name())
+                        .append(" (").append(resolved.llm().provider()).append('/')
+                        .append(resolved.llm().model()).append(")\n");
+            }
             sb.append("MCP servers served: ").append(resolved.mcps().size()).append('\n');
             resolved.mcps().forEach(m -> sb.append("  - ").append(m.name())
                     .append(" ").append(m.url()).append('\n'));
@@ -189,6 +209,7 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
         name = dto.name();
         description = dto.description();
         llmId = dto.llmId();
+        claudeCodeAccountId = dto.claudeCodeAccountId();
         systemPrompt = dto.systemPrompt();
         mcpIds = new ArrayList<>(dto.mcpIds());
         ragIds = new ArrayList<>(dto.ragIds());

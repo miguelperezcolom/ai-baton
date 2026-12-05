@@ -55,11 +55,39 @@ public class Agent {
     Enabled enabled;
     Time created;
     Map<String, Object> outputSchema;
+    /**
+     * The Claude Code account this agent runs on, or null for an agent that calls its model. When
+     * set, the agent is Claude Code with that person's subscription: no LLM, MCP servers or RAG
+     * sources of its own (Claude Code brings its tools), and only the account's owner may use it.
+     */
+    io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId claudeCodeAccountId;
+
+    public Agent(AgentId id, Name name, SystemPrompt systemPrompt, LlmId llmId,
+                 List<McpId> mcpIds, List<RagId> ragIds, List<AgentId> peerAgentIds,
+                 String description, Enabled enabled, Time created, Map<String, Object> outputSchema) {
+        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created,
+                outputSchema, null);
+    }
 
     public Agent(AgentId id, Name name, SystemPrompt systemPrompt, LlmId llmId,
                  List<McpId> mcpIds, List<RagId> ragIds, List<AgentId> peerAgentIds,
                  String description, Enabled enabled, Time created) {
-        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created, null);
+        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created, null, null);
+    }
+
+    /**
+     * What the agent runs on: a Claude Code account, or (null) its model. It needs one of the two:
+     * an agent with neither has nothing to answer with.
+     */
+    public void runOn(io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId accountId) {
+        if (accountId == null && llmId == null) {
+            throw new IllegalArgumentException("Agent '" + id + "' needs an LLM or a Claude Code account");
+        }
+        this.claudeCodeAccountId = accountId;
+    }
+
+    public boolean runsOnClaudeCode() {
+        return claudeCodeAccountId != null;
     }
 
     public void defineOutputSchema(Map<String, Object> schema) {

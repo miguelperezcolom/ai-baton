@@ -441,13 +441,13 @@ public class ReconcileCatalogueUseCase {
             var peerIds = m.peers() == null ? List.<String>of() : m.peers();
             if (exists) {
                 updateAgent.handle(new UpdateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                        mcpIds, ragIds, peerIds, m.description(), enabled(m.enabled()), m.outputSchema()));
+                        mcpIds, ragIds, peerIds, m.description(), enabled(m.enabled()), m.outputSchema(), m.claudeCode()));
             } else {
                 createAgent.handle(new CreateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                        mcpIds, ragIds, peerIds, m.description(), m.outputSchema()));
+                        mcpIds, ragIds, peerIds, m.description(), m.outputSchema(), m.claudeCode()));
                 if (!enabled(m.enabled())) {
                     updateAgent.handle(new UpdateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                            mcpIds, ragIds, peerIds, m.description(), false, m.outputSchema()));
+                            mcpIds, ragIds, peerIds, m.description(), false, m.outputSchema(), m.claudeCode()));
                 }
             }
         });

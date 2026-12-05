@@ -43,6 +43,9 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
         var retrieval = new TreeMap<String, WorkflowCatalogueStore.FrozenRag>();
         for (var manifest : desired.agents()) {
             if (!managed.isManaged("agent", manifest.id()) || manifest.outputSchema() == null || !enabled(manifest.enabled())) continue;
+            // A Claude Code agent is someone's own subscription and answers in prose, not to a
+            // schema: it is not offered as a durable workflow step.
+            if (manifest.claudeCode() != null && !manifest.claudeCode().isBlank()) continue;
             try {
                 WorkflowOutputSchemas.validate(manifest.outputSchema());
                 var llm = model(required(modelDefinitions, "llm", manifest.llm()));
@@ -74,7 +77,8 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
                 var peers = new ArrayList<WorkflowAgentConfig.Peer>();
                 for (var id : ids(manifest.peers())) {
                     var p = required(agentDefinitions, "agent", id);
-                    if (!enabled(p.enabled()) || p.outputSchema() == null)
+                    if (!enabled(p.enabled()) || p.outputSchema() == null
+                            || (p.claudeCode() != null && !p.claudeCode().isBlank()))
                         throw new IllegalArgumentException("Workflow peer is unavailable");
                     peers.add(new WorkflowAgentConfig.Peer(id, name(p.name(), id), p.description(), workflowUrl + "/a2a/" + id));
                 }
