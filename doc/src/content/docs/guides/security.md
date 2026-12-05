@@ -1,4 +1,7 @@
-# Baton security
+---
+title: "Security"
+description: "Sign-in, roles, the service token, tool authorization and a production checklist."
+---
 
 Baton has no gateway that checks tokens on behalf of the services. Each service verifies what it
 receives: the control plane verifies console tokens and the service token, the agent runtime
@@ -117,7 +120,7 @@ service, so keep it on an internal network or behind your own authentication.
 ### Credentials to the APIs themselves
 
 How `baton-api-mcp` authenticates to each API is set per entry (see
-[Catalogues](catalogues.md#authentication)). Its one secret is stored encrypted in the control
+[Catalogues](/catalogues/apis-as-mcp/#authentication)). Its one secret is stored encrypted in the control
 plane and reaches `baton-api-mcp` over the service-token-protected `/internal/**` API; it is never
 logged. `FORWARD_CALLER` passes the MCP caller's own `Authorization` header to the API, so the API
 checks the caller itself: only use it with APIs that trust the same identity provider, since the
@@ -166,11 +169,10 @@ user and realm roles, and `azp` the exchanging client.
 - a verified token with the role `BATON_OPS_REQUIRED_ROLE` (default `flow-runner`), and one of the
   tool's `requiredRoles` when it has any; with no token verification configured every call is 503;
 - the header `X-Baton-Flow` naming an enabled Baton flow whose saved definition calls that very
-  operation (Baton stamps it on publication; see "Which operations a flow may call" in
-  [flows.md](flows.md)). `BATON_OPS_FLOW_GRANTS_ENABLED=false` turns this check off.
+  operation (Baton stamps it on publication; see [Which operations a flow may call](/guides/flows/#which-operations-a-flow-may-call)). `BATON_OPS_FLOW_GRANTS_ENABLED=false` turns this check off.
 
 Runs started from the console record who started them (`flow_run`, and the process variable
-`batonStartedBy`); see "Running a Baton flow" in [flows.md](flows.md).
+`batonStartedBy`); see [Running a Baton flow](/guides/flows/#running-a-baton-flow).
 
 ## Baton Keycloak realm example
 

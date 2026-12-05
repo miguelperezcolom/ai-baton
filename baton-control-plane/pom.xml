@@ -163,10 +163,10 @@
             </resource>
             <!-- The repository's documentation, bundled so the seeded assistant can answer from it. -->
             <resource>
-                <directory>${project.basedir}/../docs</directory>
+                <directory>${project.basedir}/../doc/src/content/docs</directory>
                 <targetPath>baton-docs</targetPath>
                 <includes>
-                    <include>*.md</include>
+                    <include>**/*.md</include>
                 </includes>
             </resource>
         </resources>

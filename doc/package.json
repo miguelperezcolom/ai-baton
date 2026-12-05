@@ -1,12 +1,11 @@
 {
-  "name": "doc",
+  "name": "baton-doc",
   "type": "module",
   "version": "0.0.1",
   "scripts": {
-    "sync": "node scripts/sync-docs.mjs",
-    "dev": "npm run sync && astro dev",
-    "start": "npm run sync && astro dev",
-    "build": "npm run sync && astro build",
+    "dev": "astro dev",
+    "start": "astro dev",
+    "build": "astro build",
     "preview": "astro preview",
     "astro": "astro"
   },

@@ -4,9 +4,8 @@ Astro + Starlight, published at https://baton.mateu.io by Netlify, which builds 
 repository as the root `netlify.toml` says (a deploy preview for every pull request).
 `.github/workflows/docs.yml` builds it on pull requests too.
 
-The pages are `../docs/*.md`, copied in by `scripts/sync-docs.mjs` on every `dev` and `build` (the
-control plane bundles the same files for its assistant, so they stay the one source). Only the
-landing page, `src/content/docs/index.mdx`, lives here. Edit the docs in `../docs`.
+The pages are `src/content/docs/**/*.md`, the one source of the documentation: the control plane
+bundles the same files for its assistant (the `baton-docs` RAG seed).
 
 ```bash
 npm ci

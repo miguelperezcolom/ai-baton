@@ -1,4 +1,7 @@
-# Baton flows
+---
+title: "Flows"
+description: "Automations drawn in the console that call Baton agents and catalogued API operations, run durably by EventConductor."
+---
 
 A flow is an automation: something starts it (a webhook, a schedule, an event, a call), and it runs
 steps — Baton agents, operations of the APIs Baton catalogues, HTTP calls, branches, waits, human
@@ -9,8 +12,8 @@ runs them.
 |---|---|
 | The flow: its definition, who changed it, whether it is on | Baton (console or GitOps) |
 | Running it: triggers, processes, retries, history | EventConductor |
-| Agent steps | Baton's durable workflow worker (see [eventconductor.md](eventconductor.md)) |
-| API operation steps | Baton's operations gateway (see "Operations gateway" in [catalogues.md](catalogues.md)) |
+| Agent steps | Baton's durable workflow worker (see [EventConductor](/guides/eventconductor/)) |
+| API operation steps | Baton's operations gateway (see [Operations gateway](/catalogues/apis-as-mcp/#operations-gateway-the-same-tools-without-a-model)) |
 
 ## The Baton flows catalogue
 
@@ -70,8 +73,8 @@ chosen one now run after it. It is an `HTTP_CALL` through Baton's operations gat
 The body starts as a template over variables named like the arguments; change it to the values the
 flow has. The gateway adds the API's credential (the flow never holds it), keeps each tool's own
 roles, answers with the API's status (so the step's `retryOn` applies to the API's errors) and
-passes the engine's `Idempotency-Key` on to the API. See "Operations gateway" in
-[catalogues.md](catalogues.md).
+passes the engine's `Idempotency-Key` on to the API. See
+[Operations gateway](/catalogues/apis-as-mcp/#operations-gateway-the-same-tools-without-a-model).
 
 ### Which operations a flow may call
 
@@ -199,5 +202,5 @@ http://localhost:8105 for the runs.
 
 ## Baton flows in GitOps
 
-`kind: flow`, see [gitops.md](gitops.md). A flow declared in the repository follows the same
+`kind: flow`, see [GitOps](/guides/gitops/#baton-gitops-flow-example). A flow declared in the repository follows the same
 ownership rules as every other entry.

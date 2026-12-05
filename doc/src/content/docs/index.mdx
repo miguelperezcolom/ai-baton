@@ -1,16 +1,16 @@
 ---
 title: Baton
-description: Open-source platform to govern and run AI agents.
+description: Open-source platform to govern and run AI agents, with a control plane built on Mateu and durable agents in EventConductor processes.
 template: splash
 hero:
-  tagline: Declare models, MCP servers, APIs, RAG sources and agents in one control plane. Baton runs the agents — in a chat, over A2A, as a step of a business process, or in flows — with routes, guardrails, budgets and identity checked at every hop.
+  tagline: Declare your models, tools, APIs, knowledge and agents in one control plane. Baton runs the agents in a chat, over A2A, or as steps of durable business processes.
   actions:
-    - text: Quickstart
-      link: /quickstart/
+    - text: Get started
+      link: /guides/introduction/
       icon: right-arrow
-    - text: Overview
-      link: /overview/
-      icon: open-book
+    - text: Quickstart
+      link: /guides/quickstart/
+      icon: rocket
       variant: secondary
     - text: View on GitHub
       link: https://github.com/miguelperezcolom/ai-baton
@@ -20,31 +20,51 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## What is in it
+## What Baton gives you
 
 <CardGrid>
-  <Card title="Catalogues" icon="list-format">
-    Models (Anthropic, OpenAI, any OpenAI-compatible server), MCP servers, REST and SOAP APIs, pgvector RAG sources,
-    agents, routes and budgets — in a web console or as YAML in Git. [Catalogues](/catalogues/) · [GitOps](/gitops/)
+  <Card title="Agents as configuration" icon="setting">
+    An agent is a system prompt, a model, and the tools, knowledge and peer agents it may use.
+    You edit it in a web console or keep it as YAML in Git. Changes apply to the next prompt,
+    with no redeploy.
   </Card>
-  <Card title="Agent runtime" icon="rocket">
-    Each request is routed to an agent, which gets its model, tools, RAG and peers, with guardrails and budgets applied.
-    [Routes, guardrails, budgets](/routing-guardrails-budgets/)
+  <Card title="Governed by default" icon="approve-check">
+    Routes decide which agent answers whom. Guardrail agents check input and output. Budgets cap
+    tokens per agent, model, user or tenant. Every service checks tokens and roles itself, and
+    token exchange (RFC 8693) gives MCP servers and APIs a token meant only for them.
   </Card>
-  <Card title="APIs as MCP" icon="puzzle">
-    Point Baton at an OpenAPI document or a WSDL, tick the operations, and any MCP client can call them — with the API's
-    credential kept by Baton. [Catalogues](/catalogues/)
+  <Card title="Any API becomes tools" icon="puzzle">
+    Point Baton at an OpenAPI document or a WSDL, by URL, pasted or uploaded. Tick the operations
+    to offer and choose how Baton authenticates. Any MCP client can then call them.
   </Card>
-  <Card title="Workflows and flows" icon="seti:pipeline">
-    Agents as steps of EventConductor processes, and automations drawn in the console that call agents and catalogued
-    APIs. [Workflows](/eventconductor/) · [Flows](/flows/)
+  <Card title="Knowledge your agents can search" icon="open-book">
+    pgvector RAG sources become search tools. Live business data stays behind MCP tools, so
+    answers combine documents with exact, current figures.
   </Card>
-  <Card title="Secure by default" icon="approve-check">
-    OIDC sign-in, role checks in every service, encrypted credentials, token exchange (RFC 8693) towards MCP servers and
-    APIs, and per-flow operation grants. [Security](/security/)
+  <Card title="Durable agents in processes" icon="random">
+    Agents with an output schema become `AGENT` steps of
+    [EventConductor](https://github.com/miguelperezcolom/eventconductor) workflows. A durable
+    worker runs them and the process branches on the JSON they return.
   </Card>
-  <Card title="Try it in one command" icon="laptop">
-    Docker Compose brings Keycloak, Postgres, a local model and an assistant that answers from these docs.
-    [Quickstart](/quickstart/)
+  <Card title="Flows" icon="seti:pipeline">
+    Draw automations in the console: a webhook, a schedule or an event starts them, and they call
+    agents and catalogued API operations, with retries and idempotency. Baton keeps them;
+    EventConductor runs them. [Flows](/guides/flows/)
+  </Card>
+  <Card title="Runs anywhere, models included" icon="laptop">
+    `docker compose up` runs the whole platform locally on Ollama, with no API key. Switch to
+    Claude, OpenAI or any OpenAI-compatible server when you are ready.
   </Card>
 </CardGrid>
+
+## Try it in five minutes
+
+```bash
+git clone https://github.com/miguelperezcolom/ai-baton.git
+cd ai-baton/deploy/compose
+cp .env.example .env
+docker compose up --build
+```
+
+Open http://localhost:8480 and sign in as `dev` / `dev`. The [Quickstart](/guides/quickstart/)
+explains what starts and what the first start creates.

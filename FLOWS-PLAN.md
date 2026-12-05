@@ -63,7 +63,7 @@ triggers, retries, sagas, the graph editor).
 6. **A complete example and docs.**
    `deploy/compose`: the `baton` HTTP connection, the `flow-runner` Keycloak client, the flows
    repository mounted in EventConductor, and an example flow
-   (webhook → `ticket-triage` agent → API operation → branch). `docs/flows.md`.
+   (webhook → `ticket-triage` agent → API operation → branch). `doc/src/content/docs/guides/flows.md`.
 
 ## Phases
 
@@ -75,7 +75,7 @@ triggers, retries, sagas, the graph editor).
 | 3 | Visual editor | Graph component (taken from the engine jar at build time), editor page, draft/save/publish, agent picker endpoint | Done |
 | 4 | API operation nodes | "Add API operation" generating an `HTTP_CALL` through the gateway, arguments read from the spec, `Idempotency-Key` passed on | Done |
 | 5 | Run & executions | Run now, recent runs, compose wiring (shared repo volume, webhook, Keycloak client, EC connection) | Done |
-| 6 | Example + docs + PR | `support-to-helpdesk` in compose, `docs/flows.md`, README, draft PR | Done |
+| 6 | Example + docs + PR | `support-to-helpdesk` in compose, `doc/src/content/docs/guides/flows.md`, README, draft PR | Done |
 
 ### Notes from building it
 

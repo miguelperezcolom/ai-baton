@@ -1,4 +1,7 @@
-# Baton overview
+---
+title: "Architecture"
+description: "The three services, the catalogues, and how a chat request is resolved and answered."
+---
 
 Baton is an open-source platform to run and govern AI agents. Agents are not code: they are
 entries in catalogues (a system prompt, one model, MCP servers, RAG sources and other agents),
@@ -6,6 +9,22 @@ edited in a web console or declared as YAML in a Git repository. Routes, guardra
 decide which agent answers whom, what it may see and how much it may spend.
 
 Baton is written in Java 21 with Spring Boot 4 and Spring AI 2. The console is built with Mateu.
+
+```mermaid
+flowchart LR
+  U[Browser / app] -->|OIDC token| P[Proxy]
+  P --> CP[Control plane<br/>console, catalogues]
+  P -->|/ai| AG[Agent runtime<br/>chat, A2A]
+  AG -->|/internal: resolve, search, usage| CP
+  AG -->|MCP| MCP[Your MCP servers]
+  AG -->|MCP| AM[API MCP server]
+  AM -->|/internal: APIs| CP
+  AM -->|REST / SOAP| API[Your APIs]
+  AG -->|chat| LLM[Models]
+  CP --> DB[(PostgreSQL + pgvector)]
+  EC[EventConductor] -->|AGENT step| WW[Workflow worker]
+  WW -->|/internal| CP
+```
 
 ## The three Baton services
 
@@ -43,7 +62,7 @@ enabled flag: a disabled entry stays in the catalogue but is left out of what th
 - **Workflow agent executions**: a page to inspect and operate the workflow worker's executions
   (EventConductor `AGENT` steps).
 
-See `catalogues.md` for every field.
+See [Catalogues](/catalogues/) for every field.
 
 ## How Baton resolves a chat request
 
@@ -91,10 +110,10 @@ in memory per `sessionId` (the last 5 exchanges, for 30 minutes since last use).
 
 ## Where to go next
 
-- `quickstart.md`: run Baton on one machine with Docker Compose.
-- `catalogues.md`: every catalogue and field.
-- `routing-guardrails-budgets.md`: routes, guardrails, budgets and A2A between agents.
-- `gitops.md`: the catalogues as YAML in Git.
-- `security.md`: sign-in, roles, service token and production checklist.
-- `eventconductor.md`: Baton agents in EventConductor workflows.
-- `configuration.md`: every environment variable.
+- [Quickstart](/guides/quickstart/): run Baton on one machine with Docker Compose.
+- [Catalogues](/catalogues/): every catalogue and field.
+- [Routes, guardrails and budgets](/guides/routing-guardrails-budgets/): routes, guardrails, budgets and A2A between agents.
+- [GitOps](/guides/gitops/): the catalogues as YAML in Git.
+- [Security](/guides/security/): sign-in, roles, service token and production checklist.
+- [EventConductor](/guides/eventconductor/): Baton agents in EventConductor workflows.
+- [Configuration](/reference/configuration/): every environment variable.

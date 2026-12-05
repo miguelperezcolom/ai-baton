@@ -1,5 +1,4 @@
-# Builds the documentation site (doc/, Astro + Starlight, pages taken from docs/), so a broken page
-# fails the pull request.
+# Builds the documentation site (doc/, Astro + Starlight), so a broken page fails the pull request.
 #
 # Publishing is Netlify's own: the site is linked to this repository and builds it as netlify.toml
 # says (deploy previews for pull requests, production for main). The deploy step below is the
@@ -13,13 +12,11 @@ on:
   pull_request:
     paths:
       - 'doc/**'
-      - 'docs/**'
       - '.github/workflows/docs.yml'
   push:
     branches: [main]
     paths:
       - 'doc/**'
-      - 'docs/**'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
