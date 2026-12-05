@@ -38,6 +38,7 @@
         <module>baton-control-plane</module>
         <module>baton-agent</module>
         <module>baton-api-mcp</module>
+        <module>baton-claude-code</module>
     </modules>
 
     <properties>

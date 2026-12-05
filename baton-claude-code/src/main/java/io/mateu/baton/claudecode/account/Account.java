@@ -1,0 +1,38 @@
+package io.mateu.baton.claudecode.account;
+
+import java.util.List;
+
+/**
+ * One Claude Code account as the control plane resolves it ({@code ResolvedClaudeCodeAccount}),
+ * restated here as a wire contract: unknown fields are ignored on the way in.
+ *
+ * <p>{@code token} and {@code githubToken} arrive in the clear; {@link #toString()} never prints them.
+ */
+public record Account(String id, String name, String owner, List<String> repositories, String model,
+                      String permissionMode, List<String> allowedTools, List<String> disallowedTools,
+                      Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
+                      boolean allowServiceCallers, String token, String githubToken) {
+
+    public Account {
+        repositories = repositories == null ? List.of() : List.copyOf(repositories);
+        allowedTools = allowedTools == null ? List.of() : List.copyOf(allowedTools);
+        disallowedTools = disallowedTools == null ? List.of() : List.copyOf(disallowedTools);
+        if (timeoutMinutes <= 0) {
+            timeoutMinutes = 30;
+        }
+    }
+
+    /**
+     * The owner (by username or subject), or a Baton service when the owner allowed it. The same
+     * rule the control plane applies at resolution, applied again here because this is where the
+     * subscription is actually spent.
+     */
+    public boolean mayBeUsedBy(String username, String subject, boolean service) {
+        return owner.equals(username) || owner.equals(subject) || (service && allowServiceCallers);
+    }
+
+    @Override
+    public String toString() {
+        return "Account[" + id + ", owner=" + owner + "]";
+    }
+}
