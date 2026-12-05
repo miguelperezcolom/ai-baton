@@ -25,7 +25,25 @@ public record AgentConfig(
         List<Rag> rags,
         List<Peer> peers,
         Guardrails guardrails,
-        List<String> warnings) {
+        List<String> warnings,
+        ClaudeCode claudeCode) {
+
+    /** Without Claude Code: an agent that calls its model, as every agent was before. */
+    public AgentConfig(String agentId, String agentName, String agentDescription, String systemPrompt,
+                       Llm llm, List<Mcp> mcps, List<Rag> rags, List<Peer> peers, Guardrails guardrails,
+                       List<String> warnings) {
+        this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails,
+                warnings, null);
+    }
+
+    /**
+     * Set when the agent is Claude Code: its turns go to {@code url} on baton-claude-code instead
+     * of to a model, with the caller's own token. {@code llm} is then a stand-in (provider
+     * {@code CLAUDE_CODE}, no key) that only names what usage is counted against.
+     */
+    public record ClaudeCode(String accountId, String accountName, String owner,
+                             boolean allowServiceCallers, String url) {
+    }
 
     public record Llm(String id, String name, String provider, String model, String baseUrl,
                       Double temperature, Integer maxTokens, String apiKey) {

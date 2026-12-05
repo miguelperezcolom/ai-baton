@@ -87,6 +87,21 @@ public class AgentChatController {
         this.guardrails = guardrails;
     }
 
+    /** Set by Spring; null in a test that has no Claude Code agents. */
+    private io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setClaudeCode(io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode) {
+        this.claudeCode = claudeCode;
+    }
+
+    private io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode() {
+        if (claudeCode == null) {
+            throw new NoConfigurationException("This agent runs on Claude Code, which this runtime cannot reach.");
+        }
+        return claudeCode;
+    }
+
     // ── Observation ──────────────────────────────────────────────────────────
 
     /** See {@link PromptObservations}: shared with the A2A endpoint. */
@@ -326,6 +341,23 @@ public class AgentChatController {
             }
             String message = input.text();
 
+            if (config.claudeCode() != null) {
+                // Claude Code brings its own tools and keeps its own session: no MCP connections,
+                // no history to send, only the turn.
+                var answer = claudeCode().call(config.claudeCode(), authorization, sessionId, message,
+                        config.systemPrompt());
+                var checked = checkOutput(config, answer.text().isBlank() ? "(no answer)" : answer.text(), authorization);
+                conversationStore.addExchange(sessionId, message, checked.text());
+                conversationStore.accumulateTokens(sessionId, (int) answer.inputTokens(), (int) answer.outputTokens(),
+                        (int) answer.totalTokens());
+                usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
+                        (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
+                        jwtIdentityReader.read(authorization), sessionId);
+                tagResponse(observation, checked.text());
+                outcome(observation, answer.error() ? "claude_code_error" : checked.outcome());
+                return checked.text();
+            }
+
             try (var tools = mcpFactory.createTools(config.mcps(), authorization)) {
                 var peers = peerTools.toolsFor(config, authorization, A2aHop.origin());
                 var toolCallbacks = allTools(config, tools, peers);
@@ -540,6 +572,11 @@ public class AgentChatController {
             }
             String message = input.text();
 
+            if (config.claudeCode() != null) {
+                runClaudeCode(config, message);
+                return;
+            }
+
             int expected = config.mcpUrls() == null ? 0 : config.mcpUrls().size();
             if (expected > 0) {
                 status("connecting", "Connecting to " + expected
@@ -598,6 +635,129 @@ public class AgentChatController {
                     });
             if (done.get()) {
                 llm.dispose();
+            }
+        }
+
+        private volatile io.mateu.baton.agent.claudecode.ClaudeCodeClient.Run claudeCodeRun;
+        /** The Claude Code tool now running, and since when: it ends when the next event arrives. */
+        private String openTool;
+        private long openToolSince;
+
+        /**
+         * A Claude Code turn, streamed: its text as deltas, each tool it uses as an agent-tool
+         * event (start, and end when the next thing happens), and the same ending as a model's.
+         */
+        private void runClaudeCode(AgentConfig config, String message) {
+            synchronized (this) {
+                deltas = config.guardrailsOrNone().output().isEmpty();
+            }
+            status("thinking", "Claude Code is working…", java.util.Map.of("engine", "claude-code"));
+            var target = config.claudeCode();
+            var answer = claudeCode().stream(target, authorization, sessionId, message, config.systemPrompt(),
+                    run -> {
+                        claudeCodeRun = run;
+                        if (done.get()) {
+                            run.cancel();
+                        }
+                    },
+                    event -> {
+                        if (done.get()) {
+                            return;
+                        }
+                        switch (event.type()) {
+                            case "text" -> {
+                                endTool(target, null);
+                                claudeCodeText(event.text("text"));
+                            }
+                            case "tool" -> {
+                                endTool(target, null);
+                                synchronized (this) {
+                                    openTool = event.text("summary");
+                                    openToolSince = System.currentTimeMillis();
+                                    toolSinceText = true;
+                                }
+                                sink.next(jsonEvent("agent-tool", toolDetail(event.text("summary"),
+                                        target.accountName(), "claude-code", "start", null, null)));
+                                status("working", event.text("summary"), java.util.Map.of("engine", "claude-code"));
+                            }
+                            case "result", "error" -> endTool(target,
+                                    "error".equals(event.type()) ? event.text("message") : null);
+                            default -> {
+                            }
+                        }
+                    });
+            if (done.get()) {
+                return;
+            }
+            Observation observation = this.observation;
+            try (var scope = observation == null ? null : observation.openScope()) {
+                String text;
+                synchronized (this) {
+                    text = !answer.text().isBlank() ? answer.text() : all.toString();
+                }
+                if (answer.error()) {
+                    log.warn("Claude Code turn failed session={}: {}", sessionId, answer.text());
+                }
+                if (!config.guardrailsOrNone().output().isEmpty()) {
+                    status("guardrails", "Checking the answer…", java.util.Map.of());
+                }
+                var checked = checkOutput(config, text.isBlank() ? "(no answer)" : text, authorization);
+                conversationStore.addExchange(sessionId, message, checked.text());
+                conversationStore.accumulateTokens(sessionId, (int) answer.inputTokens(),
+                        (int) answer.outputTokens(), (int) answer.totalTokens());
+                usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
+                        (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
+                        jwtIdentityReader.read(authorization), sessionId);
+                if (observation != null) {
+                    tagResponse(observation, checked.text());
+                    outcome(observation, answer.error() ? "claude_code_error" : checked.outcome());
+                }
+                int[] cumulative = conversationStore.getTotalTokens(sessionId);
+                finish(new LlmResult(checked.text(), cumulative[0], cumulative[1], cumulative[2]));
+            }
+        }
+
+        private void claudeCodeText(String text) {
+            if (text == null || text.isEmpty()) {
+                return;
+            }
+            String safe;
+            boolean newRound;
+            synchronized (this) {
+                newRound = toolSinceText || !all.isEmpty();
+                toolSinceText = false;
+                if (!all.isEmpty()) {
+                    all.append("\n\n");
+                }
+                all.append(text);
+                if (!deltas) {
+                    return;
+                }
+                safe = markers.feed(text);
+                if (safe.isEmpty()) {
+                    return;
+                }
+                if (newRound && shownAny) {
+                    safe = "\n\n" + safe.stripLeading();
+                }
+                if (!safe.isBlank()) {
+                    shownAny = true;
+                }
+            }
+            sink.next(jsonEvent("agent-delta", java.util.Map.of("text", safe)));
+        }
+
+        private void endTool(AgentConfig.ClaudeCode target, String error) {
+            String tool;
+            long since;
+            synchronized (this) {
+                tool = openTool;
+                since = openToolSince;
+                openTool = null;
+            }
+            if (tool != null) {
+                sink.next(jsonEvent("agent-tool", toolDetail(tool, target.accountName(), "claude-code", "end",
+                        System.currentTimeMillis() - since, error)));
             }
         }
 
@@ -758,6 +918,10 @@ public class AgentChatController {
                 return;
             }
             log.info("Stream cancelled by the client session={}", sessionId);
+            var claudeCodeRun = this.claudeCodeRun;
+            if (claudeCodeRun != null) {
+                claudeCodeRun.cancel();
+            }
             var llm = this.llm;
             if (llm != null) {
                 llm.dispose();

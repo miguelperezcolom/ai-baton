@@ -86,6 +86,14 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         this.observationRegistry = observationRegistry;
     }
 
+    private io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode;
+
+    /** Set by Spring; null in a test that has no Claude Code agents. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setClaudeCode(io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode) {
+        this.claudeCode = claudeCode;
+    }
+
     @Override
     public String run(AgentConfig config, String text, String contextId, String authorization, A2aHop hop) {
         return run(config, text, List.of(), contextId, authorization, hop);
@@ -107,6 +115,9 @@ public class A2aAgentExecutor implements A2aServer.Executor {
             var guarded = hop.chain().isEmpty() && !hop.noDelegation();
             var message = guarded ? checked(GuardrailRunner.Side.INPUT, observation, config, text, authorization, hop)
                     : text;
+            if (config.claudeCode() != null) {
+                return claudeCode(observation, config, message, sessionId, authorization, guarded, hop);
+            }
             try (var mcp = mcpFactory.createTools(config.mcps(), authorization)) {
                 var peers = peerTools.toolsFor(config, authorization, hop);
                 var tools = new ArrayList<ToolCallback>(List.of(mcp.getCallbacks()));
@@ -154,6 +165,33 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         } finally {
             observation.stop();
         }
+    }
+
+    /**
+     * A Claude Code agent, asked over A2A: the turn goes to baton-claude-code with the caller's
+     * token (the original person's, which that service checks against the account's owner). Images
+     * are not passed on.
+     */
+    private String claudeCode(Observation observation, AgentConfig config, String message, String sessionId,
+                              String authorization, boolean guarded, A2aHop hop) {
+        if (claudeCode == null) {
+            throw new IllegalStateException("Agent " + config.agentId() + " runs on Claude Code, which this "
+                    + "runtime cannot reach");
+        }
+        var answer = claudeCode.call(config.claudeCode(), authorization, sessionId, message, config.systemPrompt());
+        usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
+                (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
+                jwtIdentityReader.read(authorization), sessionId);
+        var text = answer.text().isBlank() ? "(no answer)" : answer.text();
+        var content = guarded
+                ? checked(GuardrailRunner.Side.OUTPUT, observation, config, text, authorization, hop)
+                : text;
+        conversationStore.addExchange(sessionId, message, content);
+        log.info("A2A answer from Claude Code agent {}: {} chars, error={}", config.agentId(), content.length(),
+                answer.error());
+        prompts.tagResponse(observation, content);
+        PromptObservations.outcome(observation, answer.error() ? "claude_code_error" : "success");
+        return content;
     }
 
     /** The text the route's guardrails leave on this side, or the refusal if they stop it. */
