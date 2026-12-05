@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.m2 \
     mvn -B -q -pl ${MODULE} -am package -DskipTests \
  && cp ${MODULE}/target/${MODULE}-*.jar /app.jar
 
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
 ARG MODULE
 RUN addgroup -S app && adduser -S -G app -u 10001 app
 WORKDIR /opt/app
