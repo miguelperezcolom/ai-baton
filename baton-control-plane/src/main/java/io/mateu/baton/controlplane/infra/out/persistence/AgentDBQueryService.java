@@ -57,7 +57,7 @@ public class AgentDBQueryService implements AgentQueryService {
         return new AgentDto(e.getId(), e.getName(), e.getSystemPrompt(), e.getLlmId(),
                 IdList.split(e.getMcpIds()), IdList.split(e.getRagIds()),
                 IdList.split(e.getPeerAgentIds()), e.getDescription(), e.isEnabled(), e.getCreated(), JsonDocuments.readMap(e.getOutputSchema()),
-                e.getClaudeCodeAccountId());
+                e.getClaudeCodeAccountId(), JsonDocuments.readMap(e.getStateDefinition()), e.getHistoryMessages());
     }
 
     static AgentRow toRow(AgentEntity e) {

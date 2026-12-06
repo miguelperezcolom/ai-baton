@@ -135,7 +135,20 @@ public class ResolveAgentConfigUseCase {
                            String systemPrompt, ResolvedLlm llm, List<ResolvedMcp> mcps,
                            List<ResolvedRag> rags, List<ResolvedPeer> peers,
                            ResolvedGuardrails guardrails, List<String> warnings, Map<String, Object> outputSchema,
-                           ResolvedClaudeCode claudeCode) {
+                           ResolvedClaudeCode claudeCode, Map<String, Object> state, Integer historyMessages) {
+        public Resolved {
+            state = state == null ? Map.of() : state;
+        }
+
+        /** Stateless, with the runtime's history window. */
+        public Resolved(String agentId, String agentName, String agentDescription, String systemPrompt,
+                        ResolvedLlm llm, List<ResolvedMcp> mcps, List<ResolvedRag> rags, List<ResolvedPeer> peers,
+                        ResolvedGuardrails guardrails, List<String> warnings, Map<String, Object> outputSchema,
+                        ResolvedClaudeCode claudeCode) {
+            this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails, warnings,
+                    outputSchema, claudeCode, Map.of(), null);
+        }
+
         public Resolved(String agentId, String agentName, String agentDescription, String systemPrompt,
                         ResolvedLlm llm, List<ResolvedMcp> mcps, List<ResolvedRag> rags, List<ResolvedPeer> peers,
                         ResolvedGuardrails guardrails, List<String> warnings, Map<String, Object> outputSchema) {
@@ -154,7 +167,7 @@ public class ResolveAgentConfigUseCase {
             var all = new ArrayList<>(warnings);
             all.addAll(moreWarnings);
             return new Resolved(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags,
-                    peers, guardrails, List.copyOf(all), outputSchema, claudeCode);
+                    peers, guardrails, List.copyOf(all), outputSchema, claudeCode, state, historyMessages);
         }
     }
 
@@ -269,7 +282,8 @@ public class ResolveAgentConfigUseCase {
                         llm.getProvider().name(), llm.getModel().value(), llm.getBaseUrl(),
                         llm.getSampling().temperature(), llm.getSampling().maxTokens(),
                         cipher.decrypt(llm.getCredential().cipherText())),
-                mcps, rags, peers, ResolvedGuardrails.none(), warnings, agent.getOutputSchema());
+                mcps, rags, peers, ResolvedGuardrails.none(), warnings, agent.getOutputSchema(), null,
+                agent.getState(), agent.getHistoryMessages());
     }
 
     /**
@@ -301,6 +315,9 @@ public class ResolveAgentConfigUseCase {
             warnings.add("Claude Code brings its own tools: the agent's MCP servers, RAG sources and "
                     + "peer agents are not offered to it");
         }
+        if (!agent.getState().isEmpty()) {
+            warnings.add("State is not offered to a Claude Code agent: its declared state is ignored");
+        }
         var settings = account.getSettings();
         var accountId = account.getId().value();
         return new Resolved(agentId, agent.getName().value(), agent.getDescription(),
@@ -310,7 +327,8 @@ public class ResolveAgentConfigUseCase {
                 List.of(), List.of(), List.of(), ResolvedGuardrails.none(), warnings, agent.getOutputSchema(),
                 new ResolvedClaudeCode(accountId, account.getName().value(), account.getOwner(),
                         settings.allowServiceCallers(),
-                        claudeCodeBaseUrl.replaceAll("/+$", "") + "/accounts/" + accountId));
+                        claudeCodeBaseUrl.replaceAll("/+$", "") + "/accounts/" + accountId),
+                Map.of(), agent.getHistoryMessages());
     }
 
     /** The A2A endpoint an agent answers at. */

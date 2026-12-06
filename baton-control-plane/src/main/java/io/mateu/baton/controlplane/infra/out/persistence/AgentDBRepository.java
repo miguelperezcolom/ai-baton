@@ -35,6 +35,8 @@ public class AgentDBRepository implements AgentRepository {
         e.setPeerAgentIds(IdList.join(agent.getPeerAgentIds().stream().map(AgentId::value).toList()));
         e.setDescription(agent.getDescription());
         e.setOutputSchema(JsonDocuments.write(agent.getOutputSchema()));
+        e.setStateDefinition(agent.getState().isEmpty() ? null : JsonDocuments.write(agent.getState()));
+        e.setHistoryMessages(agent.getHistoryMessages());
         e.setEnabled(agent.getEnabled().value());
         e.setCreated(agent.getCreated().value());
         entities.save(e);
@@ -62,7 +64,7 @@ public class AgentDBRepository implements AgentRepository {
     }
 
     static Agent toDomain(AgentEntity e) {
-        return new Agent(
+        var agent = new Agent(
                 new AgentId(e.getId()),
                 new Name(e.getName()),
                 new SystemPrompt(e.getSystemPrompt()),
@@ -75,5 +77,8 @@ public class AgentDBRepository implements AgentRepository {
                 new Time(e.getCreated()), JsonDocuments.readMap(e.getOutputSchema()),
                 e.getClaudeCodeAccountId() == null ? null
                         : new io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId(e.getClaudeCodeAccountId()));
+        agent.defineState(JsonDocuments.readMap(e.getStateDefinition()));
+        agent.keepHistory(e.getHistoryMessages());
+        return agent;
     }
 }
