@@ -107,10 +107,16 @@ services:
     image: ghcr.io/miguelperezcolom/baton-agent:${BATON_VERSION:-local}
     depends_on:
       control-plane: {condition: service_started}
+      postgres: {condition: service_healthy}
     environment:
       <<: *baton-common
       BATON_CONTROL_PLANE_URL: http://control-plane:8110
       BATON_AGENT_URL: http://agent:8095
+      # Saved conversations and agent state: a schema of their own in the same database.
+      BATON_AGENT_DB_URL: jdbc:postgresql://postgres:5432/baton
+      BATON_AGENT_DB_SCHEMA: baton_agent
+      BATON_AGENT_DB_USERNAME: baton
+      BATON_AGENT_DB_PASSWORD: ${BATON_DB_PASSWORD:-baton}
       # For MCP servers set to exchange the caller's token (RFC 8693): the Keycloak client the
       # agent exchanges as. Keycloak is reached inside the network; the tokens it issues still say
       # iss localhost:8180 (KC_HOSTNAME).

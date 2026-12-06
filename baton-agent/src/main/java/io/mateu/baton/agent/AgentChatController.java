@@ -87,6 +87,18 @@ public class AgentChatController {
         this.guardrails = guardrails;
     }
 
+    /** Saved conversations; in memory unless Spring gives the configured ones. */
+    private io.mateu.baton.agent.conversation.Conversations conversations =
+            io.mateu.baton.agent.conversation.Conversations.inMemory();
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConversations(io.mateu.baton.agent.conversation.Conversations conversations) {
+        this.conversations = conversations;
+    }
+
+    /** The header /chat answers which conversation the message went to with. */
+    public static final String CONVERSATION_HEADER = "X-Conversation-Id";
+
     /** Set by Spring; null in a test that has no Claude Code agents. */
     private io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode;
 
@@ -323,14 +335,19 @@ public class AgentChatController {
 
     /** As {@link #chat(ChatRequest, String, String, String)}, from no console in particular. */
     public String chat(ChatRequest request, String authorization) {
-        return chat(request, authorization, null, null);
+        return chat(request, authorization, null, null, null);
+    }
+
+    public String chat(ChatRequest request, String authorization, String channel, String defaultAgent) {
+        return chat(request, authorization, channel, defaultAgent, null);
     }
 
     @PostMapping(value = "/chat", produces = "text/plain;charset=UTF-8")
     public String chat(@RequestBody ChatRequest request,
                        @RequestHeader(value = "Authorization", required = false) String authorization,
                        @RequestHeader(value = CHANNEL_HEADER, required = false) String channel,
-                       @RequestHeader(value = DEFAULT_AGENT_HEADER, required = false) String defaultAgent) {
+                       @RequestHeader(value = DEFAULT_AGENT_HEADER, required = false) String defaultAgent,
+                       jakarta.servlet.http.HttpServletResponse response) {
         var console = new Console(channel, defaultAgent);
         String sessionId = request.sessionId();
         // What happened goes to the log; what was said goes to the trace, and only when
@@ -353,26 +370,32 @@ public class AgentChatController {
                 return GuardrailRunner.refusal(GuardrailRunner.Side.INPUT, input);
             }
             String message = input.text();
+            var conversation = conversations.open(request.conversationId(), jwtIdentityReader.read(authorization),
+                    sessionId, config.agentId(), config.agentName(),
+                    io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message)).conversation();
+            if (response != null) {
+                response.setHeader(CONVERSATION_HEADER, conversation.id());
+            }
 
             if (config.claudeCode() != null) {
-                // Claude Code brings its own tools and keeps its own session: no MCP connections,
-                // no history to send, only the turn.
+                // Claude Code brings its own tools and keeps its own session (one per conversation):
+                // no MCP connections, no history to send, only the turn.
                 var command = taskCommand(config, authorization, message);
                 if (command.isPresent()) {
-                    conversationStore.addExchange(sessionId, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message), command.get());
+                    conversations.record(conversation, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message),
+                            command.get(), 0, 0, 0);
                     tagResponse(observation, command.get());
                     outcome(observation, "task_command");
                     return command.get();
                 }
-                var answer = claudeCode().call(config.claudeCode(), authorization, sessionId, message,
+                var answer = claudeCode().call(config.claudeCode(), authorization, conversation.id(), message,
                         config.systemPrompt());
                 var checked = checkOutput(config, answer.text().isBlank() ? "(no answer)" : answer.text(), authorization);
-                conversationStore.addExchange(sessionId, message, checked.text());
-                conversationStore.accumulateTokens(sessionId, (int) answer.inputTokens(), (int) answer.outputTokens(),
-                        (int) answer.totalTokens());
+                conversations.record(conversation, message, checked.text(), answer.inputTokens(),
+                        answer.outputTokens(), answer.totalTokens());
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
-                        jwtIdentityReader.read(authorization), sessionId);
+                        jwtIdentityReader.read(authorization), conversation.id());
                 tagResponse(observation, checked.text());
                 outcome(observation, answer.error() ? "claude_code_error" : checked.outcome());
                 return checked.text();
@@ -396,7 +419,7 @@ public class AgentChatController {
                 }
                 String systemPrompt = buildSystemPrompt(config.systemPrompt(),
                         tools.getServerSystemContext(), sessionId, request.screenRoute(), peers);
-                var history = conversationStore.getHistory(sessionId);
+                var history = conversations.history(conversation);
 
                 var turn = agentTurn.call(config, systemPrompt, history, message,
                         toolCallbacks.toArray(new org.springframework.ai.tool.ToolCallback[0]));
@@ -410,11 +433,10 @@ public class AgentChatController {
                 String raw = (content != null && !content.isBlank()) ? content : "(no answer)";
                 var checked = checkOutput(config, raw, authorization);
                 String result = parseNavigation(checked.text()).cleanText();
-                conversationStore.addExchange(sessionId, message, result);
-                conversationStore.accumulateTokens(sessionId, inputTokens, outputTokens, totalTokens);
+                conversations.record(conversation, message, result, inputTokens, outputTokens, totalTokens);
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         inputTokens, outputTokens, totalTokens,
-                        jwtIdentityReader.read(authorization), sessionId);
+                        jwtIdentityReader.read(authorization), conversation.id());
                 tagResponse(observation, result);
                 outcome(observation, checked.outcome());
                 return result;
@@ -455,13 +477,16 @@ public class AgentChatController {
      * <ul>
      *   <li>{@code {"event":"agent-status","detail":{"phase":"resolving|guardrails|connecting|thinking","text":"…",…}}}
      *       — each phase of the prompt, with a sentence the panel can show as it is;</li>
+     *   <li>{@code {"event":"conversation","detail":{"id","title","agentId","agentName","started"}}}
+     *       — once the agent is known: the saved conversation the message went to (a new one when
+     *       the request named none, someone else's, one that is gone, or one with another agent);</li>
      *   <li>{@code {"event":"agent-tool","detail":{"name":"…","server":"…","kind":"mcp|rag|a2a","phase":"start|end","ms":N,"error":"…"}}}
      *       — each tool call, as it starts and as it ends;</li>
      *   <li>{@code {"event":"agent-delta","detail":{"text":"…"}}} — a piece of the answer, to append.
      *       Never sent when the route has output guardrails: a piece already on the wire cannot be
      *       taken back, so then the answer leaves only once they have read it. Navigation markers
      *       never appear in one;</li>
-     *   <li>{@code {"inputTokens":N,"outputTokens":M,"totalTokens":T}} — the session's usage so far,
+     *   <li>{@code {"inputTokens":N,"outputTokens":M,"totalTokens":T}} — the conversation's usage so far,
      *       once, at the end;</li>
      *   <li>{@code {"event":"navigation-requested","detail":{…}}} — per [NAVIGATE:{…}] marker;</li>
      *   <li>the answer, cleaned, as plain text — last. A client that showed the deltas replaces
@@ -483,8 +508,6 @@ public class AgentChatController {
         // Cache menu if provided
         menuContextStore.update(sessionId, request.menuContext());
 
-        var history = conversationStore.getHistory(sessionId);
-
         // Taken here, on the request's thread: the prompt runs on another, which does not inherit
         // it, and without it the prompt's span would start a trace of its own.
         Observation requestObservation = observationRegistry.getCurrentObservation();
@@ -493,7 +516,7 @@ public class AgentChatController {
         // control plane, the guardrails, the MCP handshakes) on a worker, the model's chunks on
         // the model's threads, the tool events on the tools'. FluxSink serialises them.
         Flux<ServerSentEvent<String>> events = Flux.create(sink -> {
-            var run = new StreamRun(sink, request, authorization, console, sessionId, history, requestObservation);
+            var run = new StreamRun(sink, request, authorization, console, sessionId, requestObservation);
             sink.onDispose(run::cancel);
             Schedulers.boundedElastic().schedule(run::start);
         });
@@ -533,7 +556,9 @@ public class AgentChatController {
         private final String authorization;
         private final Console console;
         private final String sessionId;
-        private final List<org.springframework.ai.chat.messages.Message> history;
+        /** Set once the agent is known: the conversation, and what the model is shown of it. */
+        private volatile io.mateu.baton.agent.conversation.Conversation conversation;
+        private volatile List<org.springframework.ai.chat.messages.Message> history = List.of();
         private final Observation requestObservation;
 
         /** Set once: the first of finishing, failing and the client going away wins. */
@@ -554,14 +579,12 @@ public class AgentChatController {
         private boolean deltas;
 
         StreamRun(FluxSink<ServerSentEvent<String>> sink, ChatRequest request, String authorization,
-                  Console console, String sessionId,
-                  List<org.springframework.ai.chat.messages.Message> history, Observation requestObservation) {
+                  Console console, String sessionId, Observation requestObservation) {
             this.sink = sink;
             this.request = request;
             this.authorization = authorization;
             this.console = console;
             this.sessionId = sessionId;
-            this.history = history;
             this.requestObservation = requestObservation;
         }
 
@@ -591,11 +614,23 @@ public class AgentChatController {
                 return;
             }
             String message = input.text();
+            var opened = conversations.open(request.conversationId(), jwtIdentityReader.read(authorization),
+                    sessionId, config.agentId(), config.agentName(),
+                    io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message));
+            conversation = opened.conversation();
+            var said = new java.util.LinkedHashMap<String, Object>();
+            said.put("id", conversation.id());
+            said.put("title", conversation.title());
+            said.put("agentId", conversation.agentId());
+            said.put("agentName", conversation.agentName());
+            said.put("started", opened.started());
+            sink.next(jsonEvent("conversation", said));
 
             if (config.claudeCode() != null) {
                 runClaudeCode(config, message);
                 return;
             }
+            history = conversations.history(conversation);
 
             int expected = config.mcpUrls() == null ? 0 : config.mcpUrls().size();
             if (expected > 0) {
@@ -670,14 +705,15 @@ public class AgentChatController {
         private void runClaudeCode(AgentConfig config, String message) {
             var command = taskCommand(config, authorization, message);
             if (command.isPresent()) {
-                conversationStore.addExchange(sessionId, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message), command.get());
+                conversations.record(conversation, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message),
+                        command.get(), 0, 0, 0);
                 Observation observation = this.observation;
                 if (observation != null) {
                     tagResponse(observation, command.get());
                     outcome(observation, "task_command");
                 }
-                int[] cumulative = conversationStore.getTotalTokens(sessionId);
-                finish(new LlmResult(command.get(), cumulative[0], cumulative[1], cumulative[2]));
+                long[] cumulative = conversations.tokens(conversation.id());
+                finish(new LlmResult(command.get(), (int) cumulative[0], (int) cumulative[1], (int) cumulative[2]));
                 return;
             }
             synchronized (this) {
@@ -685,7 +721,7 @@ public class AgentChatController {
             }
             status("thinking", "Claude Code is working…", java.util.Map.of("engine", "claude-code"));
             var target = config.claudeCode();
-            var answer = claudeCode().stream(target, authorization, sessionId, message, config.systemPrompt(),
+            var answer = claudeCode().stream(target, authorization, conversation.id(), message, config.systemPrompt(),
                     run -> {
                         claudeCodeRun = run;
                         if (done.get()) {
@@ -734,18 +770,17 @@ public class AgentChatController {
                     status("guardrails", "Checking the answer…", java.util.Map.of());
                 }
                 var checked = checkOutput(config, text.isBlank() ? "(no answer)" : text, authorization);
-                conversationStore.addExchange(sessionId, message, checked.text());
-                conversationStore.accumulateTokens(sessionId, (int) answer.inputTokens(),
-                        (int) answer.outputTokens(), (int) answer.totalTokens());
+                conversations.record(conversation, message, checked.text(), answer.inputTokens(),
+                        answer.outputTokens(), answer.totalTokens());
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
-                        jwtIdentityReader.read(authorization), sessionId);
+                        jwtIdentityReader.read(authorization), conversation.id());
                 if (observation != null) {
                     tagResponse(observation, checked.text());
                     outcome(observation, answer.error() ? "claude_code_error" : checked.outcome());
                 }
-                int[] cumulative = conversationStore.getTotalTokens(sessionId);
-                finish(new LlmResult(checked.text(), cumulative[0], cumulative[1], cumulative[2]));
+                long[] cumulative = conversations.tokens(conversation.id());
+                finish(new LlmResult(checked.text(), (int) cumulative[0], (int) cumulative[1], (int) cumulative[2]));
             }
         }
 
@@ -844,14 +879,13 @@ public class AgentChatController {
                 }
                 var checked = checkOutput(config, !content.isBlank() ? content : "(no answer)", authorization);
                 String raw = checked.text();
-                conversationStore.addExchange(sessionId, message, raw);
-                conversationStore.accumulateTokens(sessionId, cost[0], cost[1], cost[2]);
+                conversations.record(conversation, message, raw, cost[0], cost[1], cost[2]);
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
-                        cost[0], cost[1], cost[2], jwtIdentityReader.read(authorization), sessionId);
+                        cost[0], cost[1], cost[2], jwtIdentityReader.read(authorization), conversation.id());
                 tagResponse(observation, raw);
                 outcome(observation, checked.outcome());
-                int[] cumulative = conversationStore.getTotalTokens(sessionId);
-                return new LlmResult(raw, cumulative[0], cumulative[1], cumulative[2]);
+                long[] cumulative = conversations.tokens(conversation.id());
+                return new LlmResult(raw, (int) cumulative[0], (int) cumulative[1], (int) cumulative[2]);
             }
         }
 

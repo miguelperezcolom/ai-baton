@@ -204,9 +204,9 @@ class ChatGuardrailsTest {
         assertTrue(events.stream().noneMatch(e -> e.contains("ana@example.com")), events.toString());
         assertTrue(events.stream().noneMatch(e -> e.contains("navigation-requested")), events.toString());
         assertEquals("Write to [redacted].", events.getLast());
-        // Everything before it is progress or the final count — no delta, not even a harmless one.
+        // Everything before it is progress, the conversation or the final count — no delta, not even a harmless one.
         events.subList(0, events.size() - 1).forEach(e -> assertTrue(
-                e.contains("\"totalTokens\"") || e.contains("\"agent-status\""), e));
+                e.contains("\"totalTokens\"") || e.contains("\"agent-status\"") || e.contains("\"conversation\""), e));
         assertTrue(events.stream().anyMatch(e -> e.contains("Checking the answer")), events.toString());
     }
 
