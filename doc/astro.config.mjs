@@ -72,6 +72,7 @@ export default defineConfig({
 						{ label: 'Expose a SOAP service as tools', slug: 'tutorials/soap-service-as-tools' },
 						{ label: 'Build a knowledge base', slug: 'tutorials/knowledge-base' },
 						{ label: 'Your Claude Code, remotely', slug: 'tutorials/remote-claude-code' },
+						{ label: 'A booking assistant with state', slug: 'tutorials/booking-assistant' },
 					],
 				},
 				{
