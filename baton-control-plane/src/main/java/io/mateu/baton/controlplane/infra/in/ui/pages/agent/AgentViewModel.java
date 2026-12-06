@@ -81,16 +81,19 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
     @Section("Instructions")
     @NotEmpty
     @Multiline
+    @Stereotype(FieldStereotype.textarea)
     @Help("Everything the model is told before anything a user says. It decides whether the "
             + "agent reports a failed tool call or invents an answer around it.")
     String systemPrompt;
 
     @Multiline
+    @Stereotype(FieldStereotype.textarea)
     @Help("Optional JSON output schema. Required for agents published for workflow execution. Console edits do not publish workflow capabilities.")
     String outputSchema;
 
     @Section("State and memory")
     @Multiline
+    @Stereotype(FieldStereotype.textarea)
     @HiddenInList
     @Help("Optional. The state this agent works with, as YAML, one field per line: "
             + "`nights: {type: integer, min: 1, max: 30}`, `board: {type: enum, values: [RO, BB]}`, "
