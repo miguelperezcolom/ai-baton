@@ -11,7 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class ConversationControllerTest {
 
-    final Conversations conversations = Conversations.inMemory();
+    final InMemoryConversationRepository memory = new InMemoryConversationRepository();
+    final Conversations conversations = Conversations.inMemory(memory);
+    final AgentStates states = AgentStates.inMemory(memory);
     final JwtIdentityReader identities = new JwtIdentityReader(null) {
         @Override
         public CallerIdentity read(String authorization) {
@@ -22,7 +24,7 @@ class ConversationControllerTest {
             return new CallerIdentity("sub-" + who, who, List.of(), null);
         }
     };
-    final ConversationController controller = new ConversationController(conversations, identities);
+    final ConversationController controller = new ConversationController(conversations, states, identities);
 
     @Test
     void the_owner_sees_theirs_and_nobody_else_does() {

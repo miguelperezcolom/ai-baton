@@ -44,6 +44,19 @@ class ConversationsTest {
     }
 
     @Test
+    void an_a2a_context_is_one_conversation_per_caller_and_agent() {
+        var first = conversations.openContext("ctx-1", ANA, "travel", "Travel", "Plan a trip");
+        assertTrue(first.started());
+        var again = conversations.openContext("ctx-1", ANA, "travel", "Travel", "And the hotel?");
+        assertFalse(again.started());
+        assertEquals(first.conversation().id(), again.conversation().id());
+        assertNotEquals(first.conversation().id(),
+                conversations.openContext("ctx-1", BOB, "travel", "Travel", "hi").conversation().id());
+        assertNotEquals(first.conversation().id(),
+                conversations.openContext("ctx-1", ANA, "billing", "Billing", "hi").conversation().id());
+    }
+
+    @Test
     void someone_elses_conversation_or_another_agents_starts_a_new_one() {
         var anas = conversations.open(null, ANA, "tab-1", "travel", "Travel", "hi").conversation();
         var bobs = conversations.open(anas.id(), BOB, "tab-9", "travel", "Travel", "hi");

@@ -87,13 +87,44 @@ public class AgentChatController {
         this.guardrails = guardrails;
     }
 
-    /** Saved conversations; in memory unless Spring gives the configured ones. */
-    private io.mateu.baton.agent.conversation.Conversations conversations =
-            io.mateu.baton.agent.conversation.Conversations.inMemory();
+    /** Saved conversations and agent state; in memory unless Spring gives the configured ones. */
+    private io.mateu.baton.agent.conversation.Conversations conversations;
+    private io.mateu.baton.agent.conversation.AgentStates states;
+
+    {
+        var memory = new io.mateu.baton.agent.conversation.InMemoryConversationRepository();
+        conversations = io.mateu.baton.agent.conversation.Conversations.inMemory(memory);
+        states = io.mateu.baton.agent.conversation.AgentStates.inMemory(memory);
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setConversations(io.mateu.baton.agent.conversation.Conversations conversations) {
         this.conversations = conversations;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setStates(io.mateu.baton.agent.conversation.AgentStates states) {
+        this.states = states;
+    }
+
+    /** The {@code state} event: the declared fields and what they hold now. */
+    private static java.util.Map<String, Object> stateDetail(io.mateu.baton.commons.state.StateDefinition definition,
+                                                             io.mateu.baton.agent.conversation.AgentStates.Snapshot state) {
+        var fields = new ArrayList<java.util.Map<String, Object>>();
+        for (var f : definition.fields()) {
+            var field = new java.util.LinkedHashMap<String, Object>();
+            field.put("name", f.name());
+            field.put("type", f.type().name().toLowerCase(java.util.Locale.ROOT));
+            field.put("scope", f.scope().name().toLowerCase(java.util.Locale.ROOT));
+            if (f.description() != null) {
+                field.put("description", f.description());
+            }
+            fields.add(field);
+        }
+        var detail = new java.util.LinkedHashMap<String, Object>();
+        detail.put("fields", fields);
+        detail.put("values", state.all(definition));
+        return detail;
     }
 
     /** The header /chat answers which conversation the message went to with. */
@@ -403,12 +434,17 @@ public class AgentChatController {
 
             try (var tools = mcpFactory.createTools(config.mcps(), authorization)) {
                 var peers = peerTools.toolsFor(config, authorization, A2aHop.origin());
-                var toolCallbacks = allTools(config, tools, peers);
+                var toolCallbacks = new ArrayList<>(allTools(config, tools, peers));
+                var stateDefinition = config.stateDefinition();
+                if (!stateDefinition.isEmpty()) {
+                    toolCallbacks.add(new io.mateu.baton.agent.conversation.StateTool(states, conversation,
+                            stateDefinition, ToolProgressListener.NONE, null));
+                }
                 tagTools(observation, tools, toolCallbacks.size());
                 // Only a hard stop when there is nothing at all to call. An agent whose MCP
                 // servers are all down but which still has a RAG source or a peer agent can
                 // answer through those, and refusing here would take that away.
-                if (tools.hasNoServers() && config.rags().isEmpty() && peers.isEmpty()) {
+                if (tools.hasNoServers() && config.rags().isEmpty() && peers.isEmpty() && stateDefinition.isEmpty()) {
                     String err = "No MCP server is available (" + tools.expectedServers()
                             + " configured, 0 connected) and there is no RAG source. I cannot "
                             + "answer without access to the tools.";
@@ -419,7 +455,11 @@ public class AgentChatController {
                 }
                 String systemPrompt = buildSystemPrompt(config.systemPrompt(),
                         tools.getServerSystemContext(), sessionId, request.screenRoute(), peers);
-                var history = conversations.history(conversation);
+                if (!stateDefinition.isEmpty()) {
+                    systemPrompt += "\n\n" + io.mateu.baton.agent.conversation.StateTool.prompt(stateDefinition,
+                            states.snapshot(conversation, stateDefinition));
+                }
+                var history = conversations.history(conversation, config.historyMessages());
 
                 var turn = agentTurn.call(config, systemPrompt, history, message,
                         toolCallbacks.toArray(new org.springframework.ai.tool.ToolCallback[0]));
@@ -630,7 +670,13 @@ public class AgentChatController {
                 runClaudeCode(config, message);
                 return;
             }
-            history = conversations.history(conversation);
+            history = conversations.history(conversation, config.historyMessages());
+            var stateDefinition = config.stateDefinition();
+            io.mateu.baton.agent.conversation.AgentStates.Snapshot state = null;
+            if (!stateDefinition.isEmpty()) {
+                state = states.snapshot(conversation, stateDefinition);
+                sink.next(jsonEvent("state", stateDetail(stateDefinition, state)));
+            }
 
             int expected = config.mcpUrls() == null ? 0 : config.mcpUrls().size();
             if (expected > 0) {
@@ -646,14 +692,22 @@ public class AgentChatController {
                 return;
             }
             var peers = peerTools.toolsFor(config, authorization, A2aHop.origin(), this);
-            var toolCallbacks = allTools(config, tools, peers, this);
+            var toolCallbacks = new ArrayList<>(allTools(config, tools, peers, this));
+            if (!stateDefinition.isEmpty()) {
+                toolCallbacks.add(new io.mateu.baton.agent.conversation.StateTool(states, conversation, stateDefinition,
+                        this, changed -> {
+                            if (!done.get()) {
+                                sink.next(jsonEvent("state", stateDetail(stateDefinition, changed)));
+                            }
+                        }));
+            }
             tagTools(observation, tools, toolCallbacks.size());
             status("connecting", (expected > 0
                             ? "Connected to " + tools.connectedServers() + "/" + expected + " MCP servers · "
                             : "") + toolCallbacks.size() + (toolCallbacks.size() == 1 ? " tool" : " tools"),
                     java.util.Map.of("connected", tools.connectedServers(), "expected", expected,
                             "tools", toolCallbacks.size()));
-            if (tools.hasNoServers() && config.rags().isEmpty() && peers.isEmpty()) {
+            if (tools.hasNoServers() && config.rags().isEmpty() && peers.isEmpty() && stateDefinition.isEmpty()) {
                 String err = "No MCP server is available ("
                         + tools.expectedServers() + " configured, 0 connected) and there is "
                         + "no RAG source. I cannot answer without access to the "
@@ -666,6 +720,9 @@ public class AgentChatController {
             }
             String systemPrompt = buildSystemPrompt(config.systemPrompt(),
                     tools.getServerSystemContext(), sessionId, request.screenRoute(), peers);
+            if (state != null) {
+                systemPrompt += "\n\n" + io.mateu.baton.agent.conversation.StateTool.prompt(stateDefinition, state);
+            }
             // A route with output guardrails gets no deltas: see checkOutput.
             synchronized (this) {
                 deltas = config.guardrailsOrNone().output().isEmpty();

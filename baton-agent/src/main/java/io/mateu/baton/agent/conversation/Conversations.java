@@ -57,8 +57,11 @@ public class Conversations {
 
     /** In memory, 20 messages of history, 180 days: a test or a dev instance. */
     public static Conversations inMemory() {
-        return new Conversations(new InMemoryConversationRepository(), 20, Duration.ofDays(180), Clock.systemUTC(),
-                new SimpleMeterRegistry());
+        return inMemory(new InMemoryConversationRepository());
+    }
+
+    public static Conversations inMemory(ConversationRepository repository) {
+        return new Conversations(repository, 20, Duration.ofDays(180), Clock.systemUTC(), new SimpleMeterRegistry());
     }
 
     /** The conversation a message goes to, and whether it was just started. */
@@ -94,9 +97,52 @@ public class Conversations {
         return new Opened(conversation, true);
     }
 
+    /**
+     * The conversation of an A2A {@code contextId}: the caller's, with that agent. Its id is derived
+     * from the three, so the same context comes back to it and nobody else's context can reach it.
+     */
+    public Opened openContext(String contextId, CallerIdentity caller, String agentId, String agentName,
+                              String firstMessage) {
+        var owner = ownerOf(caller, "a2a:" + contextId);
+        var id = "a2a-" + UUID.nameUUIDFromBytes((owner + "\n" + agentId + "\n" + contextId)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var found = timed("find", () -> repository.find(id));
+        if (found.isPresent()) {
+            return new Opened(found.get(), false);
+        }
+        var now = clock.instant();
+        var conversation = new Conversation(id, owner,
+                caller.username() != null ? caller.username() : caller.userId(), agentId, agentName,
+                title(firstMessage), now, now, 0, false, 0, 0, 0);
+        try {
+            timed("create", () -> {
+                repository.create(conversation);
+                return null;
+            });
+        } catch (RuntimeException e) {
+            // Two calls of one context at once: the other one created it.
+            var again = repository.find(id);
+            if (again.isPresent()) {
+                return new Opened(again.get(), false);
+            }
+            throw e;
+        }
+        created.increment();
+        return new Opened(conversation, true);
+    }
+
     /** What the model is shown: the last messages said, oldest first. */
     public List<Message> history(Conversation conversation) {
-        var last = timed("history", () -> repository.last(conversation.id(), historyMessages,
+        return history(conversation, null);
+    }
+
+    /** @param window the agent's own window, or null for this runtime's default */
+    public List<Message> history(Conversation conversation, Integer window) {
+        int size = window == null ? historyMessages : window;
+        if (size <= 0) {
+            return List.of();
+        }
+        var last = timed("history", () -> repository.last(conversation.id(), size,
                 List.of(ConversationMessage.Role.USER, ConversationMessage.Role.ASSISTANT)));
         var out = new ArrayList<Message>(last.size());
         for (var m : last) {

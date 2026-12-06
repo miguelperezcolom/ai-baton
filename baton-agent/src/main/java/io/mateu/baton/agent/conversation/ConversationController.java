@@ -39,10 +39,12 @@ import java.util.Map;
 public class ConversationController {
 
     private final Conversations conversations;
+    private final AgentStates states;
     private final JwtIdentityReader identities;
 
-    public ConversationController(Conversations conversations, JwtIdentityReader identities) {
+    public ConversationController(Conversations conversations, AgentStates states, JwtIdentityReader identities) {
         this.conversations = conversations;
+        this.states = states;
         this.identities = identities;
     }
 
@@ -61,7 +63,8 @@ public class ConversationController {
     public record Entry(long seq, String role, String text, Instant created) {
     }
 
-    public record Detail(Summary conversation, List<Entry> messages) {
+    /** {@code state}: what the conversation's state fields hold (the user-scoped ones are the user's memory). */
+    public record Detail(Summary conversation, List<Entry> messages, Map<String, Object> state) {
     }
 
     public record Change(String title, Boolean archived) {
@@ -98,7 +101,8 @@ public class ConversationController {
         }
         return conversations.get(caller, id)
                 .<ResponseEntity<?>>map(c -> ResponseEntity.ok(new Detail(Summary.of(c), conversations.messages(c).stream()
-                        .map(m -> new Entry(m.seq(), m.role().name(), m.text(), m.created())).toList())))
+                        .map(m -> new Entry(m.seq(), m.role().name(), m.text(), m.created())).toList(),
+                        states.conversationValues(c))))
                 .orElseGet(() -> notFound(id));
     }
 

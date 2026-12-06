@@ -24,8 +24,12 @@ public class ConversationConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(ConversationConfiguration.class);
 
+    /** Both stores, on one connection pool or both in memory. */
+    record Storage(ConversationRepository conversations, StateRepository states) {
+    }
+
     @Bean(destroyMethod = "")
-    ConversationRepository conversationRepository(
+    Storage conversationStorage(
             @Value("${baton.conversations.database.url:}") String url,
             @Value("${baton.conversations.database.username:}") String username,
             @Value("${baton.conversations.database.password:}") String password,
@@ -34,7 +38,8 @@ public class ConversationConfiguration {
         if (url.isBlank()) {
             log.warn("No conversation database (BATON_AGENT_DB_URL): conversations are kept in memory, "
                     + "lost on a restart and not shared between replicas");
-            return new InMemoryConversationRepository();
+            var memory = new InMemoryConversationRepository();
+            return new Storage(memory, new InMemoryStateRepository(memory));
         }
         var config = new HikariConfig();
         config.setJdbcUrl(url);
@@ -52,14 +57,19 @@ public class ConversationConfiguration {
         }
         var dataSource = new HikariDataSource(config);
         log.info("Conversations are kept in {}", url.replaceAll("\\?.*", ""));
-        return new JdbcConversationRepository(dataSource);
+        return new Storage(new JdbcConversationRepository(dataSource), new JdbcStateRepository(dataSource));
     }
 
     @Bean
-    Conversations conversations(ConversationRepository repository, MeterRegistry meters,
+    AgentStates agentStates(Storage storage, MeterRegistry meters) {
+        return new AgentStates(storage.states(), storage.conversations(), Clock.systemUTC(), meters);
+    }
+
+    @Bean
+    Conversations conversations(Storage storage, MeterRegistry meters,
                                 @Value("${baton.conversations.history-messages:20}") int historyMessages,
                                 @Value("${baton.conversations.retention-days:180}") int retentionDays) {
-        var conversations = new Conversations(repository, historyMessages, Duration.ofDays(retentionDays),
+        var conversations = new Conversations(storage.conversations(), historyMessages, Duration.ofDays(retentionDays),
                 Clock.systemUTC(), meters);
         var timer = Executors.newSingleThreadScheduledExecutor(r -> {
             var t = new Thread(r, "conversation-retention");
