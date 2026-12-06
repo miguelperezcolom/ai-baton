@@ -90,6 +90,7 @@ export default defineConfig({
 				{
 					label: 'Guides',
 					items: [
+						{ label: 'Conversations and state', slug: 'guides/conversations-and-state' },
 						{ label: 'Routes, guardrails and budgets', slug: 'guides/routing-guardrails-budgets' },
 						{ label: 'GitOps', slug: 'guides/gitops' },
 						{ label: 'Security', slug: 'guides/security' },

@@ -16,6 +16,8 @@ An agent is a system prompt, one model, and what it may reach.
 | `mcpIds` (`mcp`) | MCP servers it may call. |
 | `ragIds` (`rag`) | RAG sources it may search. |
 | `peerAgentIds` (`peers`) | Other agents it may call over A2A, each offered as an `ask_<id>` tool. Never itself. |
+| `state` | Optional. Typed fields the agent keeps per conversation or per user, as YAML; the model reads them every turn and changes them with the `update_state` tool. Not for Claude Code agents. See [Conversations and state](/guides/conversations-and-state/#declaring-state). |
+| `historyMessages` | Optional. How many of a conversation's last messages the model is shown (a question and its answer are two). Empty: the runtime's default, 20. |
 | `outputSchema` | Optional JSON Schema. Used only by EventConductor workflows, and only when declared through GitOps (see [EventConductor](/guides/eventconductor/)). |
 
 "Preview resolved configuration" resolves the agent exactly as the runtime would and lists what

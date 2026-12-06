@@ -112,6 +112,13 @@ Those tokens are also checked against `BATON_OIDC_ISSUER` and `BATON_OIDC_JWKS_U
 | `BATON_A2A_MAX_DEPTH` | `2` | Maximum A2A hops after a person's prompt. |
 | `BATON_A2A_TIMEOUT_SECONDS` | `120` | Timeout of one A2A call, including the other agent's turn. |
 | `BATON_LLM_TIMEOUT` | `PT5M` | How long one model call may take, the first token included (ISO-8601 duration). Applies to OpenAI and OpenAI-compatible models, in chat and in the workflow worker. |
+| `BATON_AGENT_DB_URL` | | JDBC URL of the PostgreSQL database for saved conversations and agent state. Empty: they are kept in memory (lost on a restart, not shared between replicas). See [Conversations and state](/guides/conversations-and-state/). |
+| `BATON_AGENT_DB_USERNAME` | | Its user. |
+| `BATON_AGENT_DB_PASSWORD` | | Its password. |
+| `BATON_AGENT_DB_SCHEMA` | | Schema to create and migrate (Flyway, on start). Compose uses `baton_agent`. Empty: the user's default schema. |
+| `BATON_AGENT_DB_POOL_SIZE` | `10` | Connection pool size. |
+| `BATON_CONVERSATION_HISTORY_MESSAGES` | `20` | How many of a conversation's last messages the model is shown, for agents that do not set `historyMessages`. |
+| `BATON_CONVERSATION_RETENTION_DAYS` | `180` | A conversation is deleted this many days after its last message. |
 | `BATON_CAPTURE_CONTENT` | `none` | What traces keep of conversations: `none`, `redacted` or `full`. |
 | `BATON_CAPTURE_MAX_CHARS` | `16384` | Maximum length of a captured value. |
 | `BATON_TRACING_SAMPLING` | `0.0` | Trace sampling probability. |

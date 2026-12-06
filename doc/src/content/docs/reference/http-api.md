@@ -7,8 +7,14 @@ description: "Every HTTP endpoint the Baton services expose, who may call it and
 
 | Method and path | Caller | What it does |
 |---|---|---|
-| `POST /ai/api/agent/stream` | Signed-in users (bearer token) | Chat with server-sent events. Body `{"message","sessionId", "currentRoute"?, "locale"?, "menuContext"?, "context"?}`. Headers `X-Agent-Channel` and `X-Default-Agent` are optional. Events: [Architecture](/guides/architecture/#what-the-baton-agent-runtime-returns). |
-| `POST /ai/api/agent/chat` | Signed-in users | The same, answered as plain text in one piece. |
+| `POST /ai/api/agent/stream` | Signed-in users (bearer token) | Chat with server-sent events. Body `{"message","sessionId", "conversationId"?, "newConversation"?, "currentRoute"?, "locale"?, "menuContext"?, "context"?}`. Headers `X-Agent-Channel` and `X-Default-Agent` are optional. Events: [Architecture](/guides/architecture/#what-the-baton-agent-runtime-returns). |
+| `POST /ai/api/agent/chat` | Signed-in users | The same, answered as plain text in one piece. The conversation it used is in the `X-Conversation-Id` header. |
+| `GET /ai/api/conversations?agent=&archived=&before=&limit=` | The user, own token | Their saved conversations, newest first: `{items, next}`. See [Conversations and state](/guides/conversations-and-state/). |
+| `GET /ai/api/conversations/{id}` | The user, own token | One conversation: `{conversation, messages, state}`. Someone else's is a 404. |
+| `PATCH /ai/api/conversations/{id}` | The user, own token | `{"title"?, "archived"?}`. |
+| `DELETE /ai/api/conversations/{id}` | The user, own token | Deletes it, with its messages and its conversation-scoped state. |
+| `GET /ai/api/agents/{agentId}/memory` | The user, own token | What that agent keeps about them: `{agentId, values}`. |
+| `DELETE /ai/api/agents/{agentId}/memory` | The user, own token | Forgets it. |
 | `GET /a2a/{agentId}/.well-known/agent-card.json` | Anyone who can reach it | The agent's A2A Agent Card. |
 | `POST /a2a/{agentId}` | Bearer token | A2A JSON-RPC (`message/send`). Used by peer agents; see [A2A](/guides/routing-guardrails-budgets/#a2a-between-baton-agents). |
 

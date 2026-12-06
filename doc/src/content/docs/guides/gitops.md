@@ -140,6 +140,26 @@ systemPrompt: |
 enabled: true
 ```
 
+An agent may also declare its `state` (typed fields it keeps per conversation or per user) and
+`historyMessages` (how many of a conversation's last messages the model is shown):
+
+```yaml
+kind: agent
+id: booking-assistant
+name: Booking assistant
+llm: claude
+systemPrompt: |
+  You help guests book a stay. Keep the booking in your state as you learn it.
+historyMessages: 30
+state:
+  destination: {type: string, description: City or hotel the guest wants}
+  checkIn:     {type: date}
+  nights:      {type: integer, min: 1, max: 30}
+  language:    {type: string, scope: user, description: The guest's preferred language}
+```
+
+See [Conversations and state](/guides/conversations-and-state/#declaring-state).
+
 An agent may also have an `outputSchema` (a JSON Schema object), which publishes it to
 EventConductor workflows. See [EventConductor](/guides/eventconductor/).
 
