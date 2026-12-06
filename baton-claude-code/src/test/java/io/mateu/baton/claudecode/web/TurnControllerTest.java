@@ -59,7 +59,11 @@ class TurnControllerTest {
             }
         };
         var runner = new TurnRunner(FakeClaude.answering(tmp).toString(), tmp.resolve("ws").toString(), 4, 2);
-        mvc = MockMvcBuilders.standaloneSetup(new TurnController(accounts, runner, verifier, "service-account-")).build();
+        var turns = new TurnController(accounts, runner, verifier, "service-account-");
+        var remote = new io.mateu.baton.claudecode.run.RemoteControl(FakeClaude.answering(tmp).toString(),
+                tmp.resolve("ws").toString(), accounts, runner);
+        mvc = MockMvcBuilders.standaloneSetup(turns,
+                new RemoteController(turns, remote, runner, tmp.resolve("ws").toString())).build();
     }
 
     private static final String BODY = "{\"conversation\":\"c1\",\"message\":\"hi\"}";
@@ -90,6 +94,22 @@ class TurnControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).accept(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isForbidden()).andReturn().getResponse().getContentAsString();
         assertThat(body).contains("ana's own Claude Code");
+    }
+
+    @Test
+    void remote_control_is_the_owners_alone_even_when_services_may_run_turns() throws Exception {
+        account = new Account("anas", "anas", "ana", List.of(), null, "acceptEdits", List.of(), List.of(), null, 1,
+                null, true, "tok", null);
+        var body = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/accounts/anas/remote")
+                        .header("Authorization", token("ana", "sub-ana")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(body).contains("\"state\":\"OFF\"").contains("\"allowed\":false");
+        mvc.perform(post("/accounts/anas/remote/start").header("Authorization", token("ana", "sub-ana")))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/accounts/anas/login").header("Authorization", token("service-account-flows", "svc")))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/accounts/anas/remote/start").header("Authorization", token("bob", "sub-bob")))
+                .andExpect(status().isForbidden());
     }
 
     @Test

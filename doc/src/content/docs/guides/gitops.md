@@ -168,6 +168,11 @@ allowServiceCallers: false
 taskTimeoutMinutes: 480           # background tasks (/task)
 notifyUrl: https://ntfy.sh/ana-claude-tasks
 notifyEmail: ana@example.com
+remoteControl: true               # claude.ai/code and the Claude app (/login, /remote on)
+pluginMarketplaces: [anthropics/claude-code]
+plugins: [code-review@claude-code-plugins]
+skills:
+  - https://github.com/acme/claude-skills.git
 enabled: true
 ```
 

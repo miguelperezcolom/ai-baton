@@ -26,6 +26,10 @@ class ClaudeCodeAccountManifestTest {
                 taskTimeoutMinutes: 600
                 notifyEmail: ana@example.com
                 notifyUrl: https://ntfy.sh/ana-tasks
+                remoteControl: true
+                pluginMarketplaces: [anthropics/claude-plugins-official]
+                plugins: [commit-commands@claude-plugins-official]
+                skills: [https://github.com/ana/skills.git]
                 """);
         files.put("my-code.yaml", """
                 kind: agent
@@ -45,6 +49,10 @@ class ClaudeCodeAccountManifestTest {
         assertThat(account.taskTimeoutMinutes()).isEqualTo(600);
         assertThat(account.notifyEmail()).isEqualTo("ana@example.com");
         assertThat(account.notifyUrl()).isEqualTo("https://ntfy.sh/ana-tasks");
+        assertThat(account.remoteControl()).isTrue();
+        assertThat(account.pluginMarketplaces()).containsExactly("anthropics/claude-plugins-official");
+        assertThat(account.plugins()).containsExactly("commit-commands@claude-plugins-official");
+        assertThat(account.skills()).containsExactly("https://github.com/ana/skills.git");
         var agent = YamlCatalogueParser.parse(files, "test").agents().getFirst();
         assertThat(agent.claudeCode()).isEqualTo("mine");
         assertThat(agent.llm()).isNull();

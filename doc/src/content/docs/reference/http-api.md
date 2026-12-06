@@ -49,6 +49,11 @@ only the account's owner is let through.
 | `POST /accounts/{id}/tasks` | Queues a [background task](/catalogues/claude-code-accounts/#background-tasks). Body `{"message","conversation"?,"systemPrompt"?,"agentId"?,"llmId"?,"model"?}`. 202 with the task and `ahead`; 429 when the account has too many waiting. |
 | `GET /accounts/{id}/tasks`, `GET /accounts/{id}/tasks/{task}` | The account's tasks, newest first; one task, with its `result`. |
 | `POST /accounts/{id}/tasks/{task}/cancel` | Cancels a waiting task, or stops a running one. |
+| `POST /accounts/{id}/login` | Starts the claude.ai sign-in for [Remote Control](/catalogues/claude-code-accounts/#remote-control): `{"url"}` to open. With body `{"code"}`, finishes it. Owner only: 403 for a service even when the account allows services. |
+| `POST /accounts/{id}/logout` | Signs out and stops Remote Control. |
+| `GET /accounts/{id}/remote` | `{"allowed","signedIn","state","url","since","lastOutput"}`; `state` is `OFF`, `STARTING`, `RUNNING`, `RESTARTING` or `FAILED`. |
+| `POST /accounts/{id}/remote/start`, `POST /accounts/{id}/remote/stop` | Starts (202) or stops Remote Control. 409 when the account does not allow it or nobody signed in. |
+| `POST /accounts/{id}/extensions` | Applies the account's [plugins and skills](/catalogues/claude-code-accounts/#plugins-and-skills) now: `{"problems":[…]}`. |
 | `/actuator/health/**` | Readiness includes `claudeCli`: the CLI answers `--version`. |
 
 ## API MCP server (`baton-api-mcp`, port 8113)

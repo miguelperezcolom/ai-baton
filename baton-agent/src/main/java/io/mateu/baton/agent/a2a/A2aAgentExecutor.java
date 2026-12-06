@@ -188,7 +188,7 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         var command = claudeCodeTasks == null ? java.util.Optional.<String>empty()
                 : claudeCodeTasks.handle(config, authorization, message);
         if (command.isPresent()) {
-            conversationStore.addExchange(sessionId, message, command.get());
+            conversationStore.addExchange(sessionId, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message), command.get());
             prompts.tagResponse(observation, command.get());
             PromptObservations.outcome(observation, "task_command");
             return command.get();

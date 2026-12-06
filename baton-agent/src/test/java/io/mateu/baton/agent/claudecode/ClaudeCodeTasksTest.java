@@ -52,6 +52,29 @@ class ClaudeCodeTasksTest {
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
+        server.createContext("/accounts/anas/", exchange -> {
+            var body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            var path = exchange.getRequestURI().getPath();
+            seen.add(exchange.getRequestMethod() + " " + path + " " + body);
+            String answer;
+            if (path.endsWith("/login")) {
+                answer = body.contains("code") ? "{\"signedIn\":true}"
+                        : "{\"url\":\"https://claude.ai/oauth/authorize?x=1\",\"signedIn\":false}";
+            } else if (path.endsWith("/remote/start")) {
+                answer = "{\"allowed\":true,\"signedIn\":true,\"state\":\"RUNNING\",\"url\":\"https://claude.ai/code/s1\"}";
+            } else if (path.endsWith("/remote")) {
+                answer = "{\"allowed\":true,\"signedIn\":false,\"state\":\"OFF\"}";
+            } else if (path.endsWith("/extensions")) {
+                answer = "{\"problems\":[\"Could not install the plugin bad@m: not found\"]}";
+            } else {
+                answer = "{\"allowed\":true,\"signedIn\":true,\"state\":\"OFF\"}";
+            }
+            var bytes = answer.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
         server.start();
         config = new AgentConfig("my-code", "My Claude Code", null, "Answer in Spanish.",
                 new AgentConfig.Llm("claude-code:anas", "Ana", "CLAUDE_CODE", "opus", null, null, null, null),
@@ -91,10 +114,36 @@ class ClaudeCodeTasksTest {
     }
 
     @Test
+    void sign_in_remote_control_and_extensions() {
+        var tasks = new ClaudeCodeTasks();
+        var login = tasks.handle(config, "Bearer ana", "/login").orElseThrow();
+        assertTrue(login.contains("https://claude.ai/oauth/authorize?x=1") && login.contains("/login <code>"), login);
+        assertEquals("Signed in to claude.ai. `/remote on` opens Remote Control.",
+                tasks.handle(config, "Bearer ana", "/login abc#123").orElseThrow());
+        assertEquals("POST /accounts/anas/login {\"code\":\"abc#123\"}", seen.get(1));
+        assertEquals("Remote Control needs a claude.ai sign-in: send `/login`.",
+                tasks.handle(config, "Bearer ana", "/remote").orElseThrow());
+        assertTrue(tasks.handle(config, "Bearer ana", "/remote on").orElseThrow()
+                .startsWith("▶ Remote Control is running: open https://claude.ai/code/s1"));
+        assertEquals("Remote Control is off. `/remote on` starts it.",
+                tasks.handle(config, "Bearer ana", "/remote off").orElseThrow());
+        assertTrue(tasks.handle(config, "Bearer ana", "/extensions").orElseThrow().contains("- Could not install the plugin bad@m"));
+    }
+
+    @Test
+    void a_sign_in_code_is_never_kept() {
+        assertEquals("/login [code]", ClaudeCodeTasks.redact(" /login abc#123 "));
+        assertEquals("/login", ClaudeCodeTasks.redact("/login"));
+        assertEquals("please /login abc", ClaudeCodeTasks.redact("please /login abc"));
+    }
+
+    @Test
     void anything_else_is_a_prompt() {
         var tasks = new ClaudeCodeTasks();
         assertTrue(tasks.handle(config, "Bearer ana", "what is in /tasks folder?").isEmpty());
         assertTrue(tasks.handle(config, "Bearer ana", "/taskforce").isEmpty());
+        assertTrue(tasks.handle(config, "Bearer ana", "/remote maybe").isEmpty());
+        assertTrue(tasks.handle(config, "Bearer ana", "/login a b").isEmpty());
         assertTrue(seen.isEmpty());
     }
 }

@@ -33,6 +33,8 @@ description: "Common problems running Baton, what causes them and how to fix the
 | Every turn is refused with 503 | `baton-claude-code` has no `BATON_OIDC_JWKS_URI`, so it cannot verify tokens and runs nothing. |
 | "is still working on the previous message of this conversation" | One request per conversation at a time. Wait, or stop it. For long jobs, use `/task`. |
 | A task stays queued | The account's tasks run one after another; `/tasks` shows which one is running. When the account is at `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT`, a task waits for a free slot. |
+| `/remote on` says it needs a sign-in, or `/remote` shows *failed* | Remote Control needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not the token: `/login`, open the address, then `/login <code>` with the whole code, `#` included. *Failed* shows its last lines; `/remote on` tries again. |
+| A plugin or skill is missing | `/extensions` installs them now and lists what failed. A plugin is `name@marketplace` with the marketplace's own name (`anthropics/claude-code` is `claude-code-plugins`), and its marketplace must be listed too. A private skills repository needs the account's GitHub token. |
 | A task is marked interrupted | `baton-claude-code` restarted while it ran. Its session is kept: ask again in the chat to continue. |
 | A private repository is not cloned | Set the account's GitHub token, and check the service's log: a clone that fails is reported in the first answer, not retried until the next turn. |
 

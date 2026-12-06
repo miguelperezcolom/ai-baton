@@ -18,5 +18,7 @@ public record ClaudeCodeAccountManifest(String id, String name, String owner, St
                                         List<String> allowedTools, List<String> disallowedTools,
                                         Integer maxTurns, Integer timeoutMinutes,
                                         String appendSystemPrompt, Boolean allowServiceCallers,
-                                        Integer taskTimeoutMinutes, String notifyEmail, String notifyUrl) {
+                                        Integer taskTimeoutMinutes, String notifyEmail, String notifyUrl,
+                                        Boolean remoteControl, List<String> pluginMarketplaces,
+                                        List<String> plugins, List<String> skills) {
 }

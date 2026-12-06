@@ -33,6 +33,10 @@ to keep within a personal subscription's terms.
 | `taskTimeoutMinutes` | How long one [background task](#background-tasks) may run. Default 240, at most 1440 (24 h). |
 | `notifyEmail` | Optional. Emailed when a background task ends. Needs the service's mail settings (`BATON_SMTP_HOST`). |
 | `notifyUrl` | Optional. A webhook POSTed to when a background task ends: a Slack incoming webhook, an ntfy topic, your own. |
+| `remoteControl` | Off by default. When on, the owner may open [Remote Control](#remote-control) on the account's workspace. |
+| `pluginMarketplaces` | [Plugin](#plugins-and-skills) marketplaces to add: `owner/repo` on GitHub (optionally `#ref`) or a git URL. |
+| `plugins` | Plugins to install, as `name@marketplace`, with the marketplace's own name (`claude plugin marketplace list` shows it; `anthropics/claude-code` is `claude-code-plugins`). One taken off the list is uninstalled. |
+| `skills` | Git repositories of [skills](#plugins-and-skills): every directory in them with a `SKILL.md` becomes a skill. |
 
 ## Get the token
 
@@ -104,9 +108,60 @@ In the chat with a Claude Code agent:
   commands above) or, inside the cluster, `baton-claude-code`'s `/accounts/{id}/tasks` (see
   [HTTP endpoints](/reference/http-api/)).
 
+## Remote Control
+
+With **Remote Control** on, the account's Claude Code also shows up in
+[claude.ai/code](https://claude.ai/code) and in the Claude app's Code tab, on your phone or your
+laptop, as a machine of your own would. From there you watch what it does and start or steer
+sessions, in the account's workspace and with its settings (permission mode, plugins, skills).
+
+It needs a claude.ai sign-in (Pro, Max, Team or Enterprise): the long-lived token the chat and the
+tasks use is not enough. In the chat with a Claude Code agent of the account:
+
+| Message | What it does |
+|---|---|
+| `/login` | Answers an address to sign in to claude.ai. Valid for 10 minutes. |
+| `/login <code>` | Finishes the sign-in with the code claude.ai shows after it. |
+| `/remote on` | Starts Remote Control and answers the session's address. |
+| `/remote` | Whether it runs, and the address. |
+| `/remote off` | Stops it. |
+| `/logout` | Signs out of claude.ai and stops Remote Control. |
+
+- Only the owner, with their own token: never a service, even when `allowServiceCallers` is on.
+- The sign-in stays in the account's home (`/workspaces/{account}/home/.claude`) until `/logout`,
+  as it would on your own machine. Anyone who can read that volume can use it: keep the volume
+  as private as the tokens.
+- The sign-in code is not kept in the chat's history nor written to traces; the chat shows
+  `/login [code]` instead.
+- When it stops on its own it is started again, with growing pauses; one that keeps failing at
+  once is left off, and `/remote` shows its last lines. A restart of `baton-claude-code` brings
+  it back. Turning `remoteControl` off in the console stops it within five minutes.
+- The chat and the tasks keep using the long-lived token; the sign-in is only for Remote Control.
+
+## Plugins and skills
+
+The account's plugins and skills are installed in its home, the way you would install them on
+your own machine, so the chat, the tasks and Remote Control all have them:
+
+- `pluginMarketplaces` are added with `claude plugin marketplace add`, and `plugins` installed
+  with `claude plugin install <name@marketplace> --scope user`. One taken off the list is
+  uninstalled.
+- Each `skills` repository is cloned under `~/.baton/skills/` (with the account's GitHub token, if
+  private) and pulled again at most every 10 minutes. Every directory in it that holds a
+  `SKILL.md` (up to three levels deep) is linked as `~/.claude/skills/<name>`. A skill of yours
+  with the same name is never replaced. A repository taken off the list loses its links and its
+  clone.
+- They are applied before every turn and task, and only what changed runs. A step that fails is
+  reported in the log and tried again next time; the turn still runs. `/extensions` in the chat
+  applies them at once and lists what failed.
+- Skills and plugins are code that Claude Code runs with the account's permissions: list only
+  repositories and marketplaces you trust. The `allowedTools` and `disallowedTools` rules still
+  apply (`Skill(name)` names one skill).
+
 ## Claude Code accounts page
 
 Lists the accounts with their owner, model, permission mode and whether a token is set. The
-form explains how to get the token. **Remove GitHub token** clears the GitHub token.
+form explains how to get the token. The **Remote Control, plugins and skills** section has the
+`remoteControl` switch and the three lists, one entry per line. **Remove GitHub token** clears the GitHub token.
 
 See [Your Claude Code, remotely](/tutorials/remote-claude-code/) for a walk-through.

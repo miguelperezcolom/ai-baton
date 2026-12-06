@@ -359,7 +359,7 @@ public class AgentChatController {
                 // no history to send, only the turn.
                 var command = taskCommand(config, authorization, message);
                 if (command.isPresent()) {
-                    conversationStore.addExchange(sessionId, message, command.get());
+                    conversationStore.addExchange(sessionId, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message), command.get());
                     tagResponse(observation, command.get());
                     outcome(observation, "task_command");
                     return command.get();
@@ -670,7 +670,7 @@ public class AgentChatController {
         private void runClaudeCode(AgentConfig config, String message) {
             var command = taskCommand(config, authorization, message);
             if (command.isPresent()) {
-                conversationStore.addExchange(sessionId, message, command.get());
+                conversationStore.addExchange(sessionId, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message), command.get());
                 Observation observation = this.observation;
                 if (observation != null) {
                     tagResponse(observation, command.get());

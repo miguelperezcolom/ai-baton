@@ -80,6 +80,31 @@ The answer is the task's id. Later, from anywhere, `/tasks` shows what it is doi
 **Notify webhook**. For example, `https://ntfy.sh/<a-topic-of-yours>` sends a push to the ntfy
 app on your phone. Alternatively, set **Notify email** if the service has mail settings.
 
+## 8. Watch it from your phone
+
+Turn on **Remote Control** in the account (the *Remote Control, plugins and skills* section) and
+save. Then, in the chat:
+
+```text
+/login
+```
+
+Open the address it answers, sign in with your Claude account, and send the code claude.ai shows:
+`/login <code>`. Then:
+
+```text
+/remote on
+```
+
+The answer is the session's address. It is also in [claude.ai/code](https://claude.ai/code) and
+in the Claude app's Code tab, under the account's name, on your phone and your laptop. From there
+you see what it does and can start or steer sessions in the workspace. `/remote off` stops it, and
+`/logout` also signs out.
+
+To give it your team's plugins and skills, list them in the same section: for example the
+marketplace `anthropics/claude-code` (Anthropic's, named `claude-code-plugins`) with the plugin `code-review@claude-code-plugins`, and a git
+repository of skills. They are installed before the next request; `/extensions` installs them now.
+
 ## From a program
 
 With your own token:
@@ -107,6 +132,9 @@ repositories:
 model: opus
 permissionMode: ACCEPT_EDITS
 timeoutMinutes: 60
+remoteControl: true
+plugins: [code-review@claude-code-plugins]
+pluginMarketplaces: [anthropics/claude-code]
 ```
 
 and `my-code.yaml`:

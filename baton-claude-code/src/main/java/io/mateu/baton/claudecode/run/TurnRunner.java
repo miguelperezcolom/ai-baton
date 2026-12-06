@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -46,6 +47,7 @@ public class TurnRunner {
     private final int perAccount;
     private final Map<String, Semaphore> accounts = new ConcurrentHashMap<>();
     private final Map<UUID, Running> running = new ConcurrentHashMap<>();
+    private final Extensions extensions;
     private final ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor(r -> {
         var t = new Thread(r, "claude-code-timeouts");
         t.setDaemon(true);
@@ -60,6 +62,14 @@ public class TurnRunner {
         this.workspaces = Path.of(workspaces);
         this.total = new Semaphore(Math.max(1, maxTurns));
         this.perAccount = Math.max(1, perAccount);
+        this.extensions = new Extensions(binary);
+    }
+
+    /** The account's plugins and skills, installed or updated: before a turn, and before Remote Control. */
+    public List<String> prepare(Account account, Workspace workspace) throws IOException {
+        var problems = new java.util.ArrayList<>(workspace.prepare(account));
+        problems.addAll(extensions.apply(account, workspace));
+        return problems;
     }
 
     /** What the caller asks: the conversation it continues, the message, and the agent's own prompt. */
@@ -114,7 +124,7 @@ public class TurnRunner {
         var tools = new LinkedHashSet<String>();
         TurnEvent last = null;
         try {
-            for (var problem : workspace.prepare(account)) {
+            for (var problem : prepare(account, workspace)) {
                 events.accept(new TurnEvent.Text("⚠ " + problem + "\n\n"));
             }
             last = execute(account, turn, workspace, session, e -> {

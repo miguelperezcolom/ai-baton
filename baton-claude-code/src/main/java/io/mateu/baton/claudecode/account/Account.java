@@ -12,7 +12,20 @@ public record Account(String id, String name, String owner, List<String> reposit
                       String permissionMode, List<String> allowedTools, List<String> disallowedTools,
                       Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
                       boolean allowServiceCallers, String token, String githubToken,
-                      int taskTimeoutMinutes, String notifyEmail, String notifyUrl) {
+                      int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
+                      boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
+                      List<String> skills) {
+
+    /** Without Remote Control, plugins and skills. */
+    public Account(String id, String name, String owner, List<String> repositories, String model,
+                   String permissionMode, List<String> allowedTools, List<String> disallowedTools,
+                   Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
+                   boolean allowServiceCallers, String token, String githubToken,
+                   int taskTimeoutMinutes, String notifyEmail, String notifyUrl) {
+        this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
+                timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, taskTimeoutMinutes,
+                notifyEmail, notifyUrl, false, List.of(), List.of(), List.of());
+    }
 
     /** Without background-task settings: their defaults. */
     public Account(String id, String name, String owner, List<String> repositories, String model,
@@ -27,6 +40,9 @@ public record Account(String id, String name, String owner, List<String> reposit
         repositories = repositories == null ? List.of() : List.copyOf(repositories);
         allowedTools = allowedTools == null ? List.of() : List.copyOf(allowedTools);
         disallowedTools = disallowedTools == null ? List.of() : List.copyOf(disallowedTools);
+        pluginMarketplaces = pluginMarketplaces == null ? List.of() : List.copyOf(pluginMarketplaces);
+        plugins = plugins == null ? List.of() : List.copyOf(plugins);
+        skills = skills == null ? List.of() : List.copyOf(skills);
         if (timeoutMinutes <= 0) {
             timeoutMinutes = 30;
         }

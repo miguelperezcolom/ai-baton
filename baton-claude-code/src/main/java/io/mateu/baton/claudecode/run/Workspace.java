@@ -102,10 +102,11 @@ public final class Workspace {
         return name.isBlank() || name.startsWith(".") ? "repository" : name.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
-    private String clone(String repository, Path dir, Account account) {
+    String clone(String repository, Path dir, Account account) {
         try {
+            Files.createDirectories(dir.getParent());
             var process = new ProcessBuilder("git", "clone", "--quiet", "--", repository, dir.toString())
-                    .directory(work.toFile())
+                    .directory(dir.getParent().toFile())
                     .redirectErrorStream(true);
             process.environment().clear();
             process.environment().putAll(gitEnvironment(account));

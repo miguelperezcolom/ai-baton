@@ -22,6 +22,29 @@ class ClaudeCodeSettingsJsonTest {
         assertThat(s.timeoutMinutes()).isEqualTo(45);
         assertThat(s.taskTimeoutMinutes()).isEqualTo(ClaudeCodeSettings.DEFAULT_TASK_TIMEOUT_MINUTES);
         assertThat(s.notifyEmail()).isNull();
+        assertThat(s.remoteControl()).isFalse();
+        assertThat(s.plugins()).isEmpty();
+        assertThat(s.skills()).isEmpty();
+    }
+
+    @Test
+    void remote_control_plugins_and_skills_are_validated_and_round_trip() throws Exception {
+        assertThatThrownBy(() -> settings(List.of("not a marketplace"), List.of(), List.of()))
+                .hasMessageContaining("marketplace");
+        assertThatThrownBy(() -> settings(List.of(), List.of("bad plugin; rm -rf"), List.of()))
+                .hasMessageContaining("plugin");
+        assertThatThrownBy(() -> settings(List.of(), List.of(), List.of("/etc/passwd")))
+                .hasMessageContaining("git URL");
+        var ok = settings(List.of("anthropics/claude-plugins-official", "https://example.com/marketplace.json"),
+                List.of("commit-commands@claude-plugins-official", "formatter"),
+                List.of("https://github.com/ana/skills.git"));
+        assertThat(ClaudeCodeAccountDBRepository.readSettings(
+                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(ok), "x")).isEqualTo(ok);
+    }
+
+    private static ClaudeCodeSettings settings(List<String> marketplaces, List<String> plugins, List<String> skills) {
+        return new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(), List.of(), null, 30,
+                null, false, 60, null, null, true, marketplaces, plugins, skills);
     }
 
     @Test

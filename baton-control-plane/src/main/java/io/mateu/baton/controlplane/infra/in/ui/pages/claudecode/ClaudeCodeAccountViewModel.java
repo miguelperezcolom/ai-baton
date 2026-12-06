@@ -148,6 +148,28 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     @Help("Told by a POST when a task ends: a Slack incoming webhook, an ntfy topic, your own URL.")
     String notifyUrl;
 
+    @Section("Remote Control, plugins and skills")
+    @HiddenInList
+    @Help("Keep a Remote Control session open, to watch and steer this Claude Code from claude.ai/code "
+            + "or the Claude app. Sign in once first: /login in the chat of an agent on this account.")
+    boolean remoteControl;
+
+    @Multiline
+    @HiddenInList
+    @Help("Plugin marketplaces, one per line: owner/repo, a git URL or a marketplace.json URL.")
+    String pluginMarketplaces;
+
+    @Multiline
+    @HiddenInList
+    @Help("Plugins to install, one per line, as name@marketplace. Installed before the next turn.")
+    String plugins;
+
+    @Multiline
+    @HiddenInList
+    @Colspan(2)
+    @Help("Git repositories of skills, one per line: each directory with a SKILL.md becomes a personal skill.")
+    String skills;
+
     @Section("Status")
     boolean enabled;
 
@@ -206,6 +228,10 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         taskTimeoutMinutes = s.taskTimeoutMinutes();
         notifyEmail = s.notifyEmail();
         notifyUrl = s.notifyUrl();
+        remoteControl = s.remoteControl();
+        pluginMarketplaces = String.join("\n", s.pluginMarketplaces());
+        plugins = String.join("\n", s.plugins());
+        skills = String.join("\n", s.skills());
         tokenStatus = dto.tokenSet() ? "set" : "missing";
         githubTokenStatus = dto.githubTokenSet() ? "set" : "missing";
         newToken = null;
@@ -232,7 +258,8 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     private ClaudeCodeSettings settings() {
         return new ClaudeCodeSettings(lines(repositories), model, permissionMode, lines(allowedTools),
                 lines(disallowedTools), maxTurns, timeoutMinutes, appendSystemPrompt,
-                allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl);
+                allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
+                lines(pluginMarketplaces), lines(plugins), lines(skills));
     }
 
     static List<String> lines(String text) {

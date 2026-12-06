@@ -26,6 +26,18 @@ import java.util.regex.Pattern;
  *   <li>{@code /tasks <id>}: one task, with its result;</li>
  *   <li>{@code /cancel <id>}: cancels one waiting, or stops one running.</li>
  * </ul>
+ *
+ * <p>And for Remote Control (the account's Claude Code, opened from claude.ai/code or the Claude
+ * app) and the account's plugins and skills; these are the owner's alone:
+ *
+ * <ul>
+ *   <li>{@code /login}: the address to sign in to claude.ai with; {@code /login <code>} finishes it;</li>
+ *   <li>{@code /logout}: signs out and stops Remote Control;</li>
+ *   <li>{@code /remote}: whether it runs, and the session's address; {@code /remote on|off}.</li>
+ *   <li>{@code /extensions}: installs the account's plugins and skills now.</li>
+ * </ul>
+ *
+ * <p>The sign-in code never reaches the conversation's history nor a trace: see {@link #redact}.
  */
 @Component
 public class ClaudeCodeTasks {
@@ -34,6 +46,9 @@ public class ClaudeCodeTasks {
     private static final Pattern TASK = Pattern.compile("(?s)^/task\\s+(.+)$");
     private static final Pattern TASKS = Pattern.compile("^/tasks(?:\\s+([A-Za-z0-9-]+))?\\s*$");
     private static final Pattern CANCEL = Pattern.compile("^/cancel\\s+([A-Za-z0-9-]+)\\s*$");
+    private static final Pattern LOGIN = Pattern.compile("^/login(?:\\s+(\\S+))?\\s*$");
+    private static final Pattern REMOTE = Pattern.compile("^/remote(?:\\s+(on|off|start|stop))?\\s*$");
+    private static final Pattern OTHER = Pattern.compile("^/(logout|extensions)\\s*$");
     private static final int LISTED = 10;
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -43,7 +58,17 @@ public class ClaudeCodeTasks {
     public static boolean isCommand(String message) {
         var m = message == null ? "" : message.strip();
         return TASK.matcher(m).matches() || TASKS.matcher(m).matches() || CANCEL.matcher(m).matches()
-                || m.equals("/task");
+                || m.equals("/task") || LOGIN.matcher(m).matches() || REMOTE.matcher(m).matches()
+                || OTHER.matcher(m).matches();
+    }
+
+    /** The message as it may be kept or recorded: a sign-in code is replaced. */
+    public static String redact(String message) {
+        if (message == null) {
+            return null;
+        }
+        var m = LOGIN.matcher(message.strip());
+        return m.matches() && m.group(1) != null ? "/login [code]" : message;
     }
 
     /** The answer to the command, or empty when the message is not one. */
@@ -75,6 +100,10 @@ public class ClaudeCodeTasks {
                         + " ahead of it") + ", and it keeps going even if you close this chat. "
                         + "`/tasks " + t.path("id").asText() + "` shows how it goes; `/cancel "
                         + t.path("id").asText() + "` stops it.");
+            }
+            var remote = remote(config, authorization, m);
+            if (remote != null) {
+                return Optional.of(remote);
             }
             if (m.equals("/task")) {
                 return Optional.of("Say what to do: `/task run the tests and fix what fails`.");
@@ -109,6 +138,82 @@ public class ClaudeCodeTasks {
             return Optional.of("Claude Code could not be reached: " + e.getMessage());
         }
         return Optional.empty();
+    }
+
+    /** The Remote Control, sign-in and extension commands; null when it is none of them. */
+    private String remote(AgentConfig config, String authorization, String m) throws Exception {
+        var account = config.claudeCode().url();
+        var login = LOGIN.matcher(m);
+        if (login.matches()) {
+            if (login.group(1) == null) {
+                var r = send("POST", account + "/login", authorization, "{}");
+                if (r.problem() != null) {
+                    return r.problem();
+                }
+                return "Open this address and sign in with the Claude account this agent should use "
+                        + "(Pro, Max, Team or Enterprise):\n\n" + r.body().path("url").asText()
+                        + "\n\nThen send `/login <code>` with the code it shows. The address is valid for 10 minutes.";
+            }
+            var r = send("POST", account + "/login", authorization,
+                    json.writeValueAsString(java.util.Map.of("code", login.group(1))));
+            return r.problem() != null ? r.problem()
+                    : "Signed in to claude.ai. `/remote on` opens Remote Control.";
+        }
+        if (m.equals("/logout")) {
+            var r = send("POST", account + "/logout", authorization, "{}");
+            return r.problem() != null ? r.problem() : "Signed out of claude.ai; Remote Control is off.";
+        }
+        if (m.equals("/extensions")) {
+            var r = send("POST", account + "/extensions", authorization, "{}");
+            if (r.problem() != null) {
+                return r.problem();
+            }
+            var problems = r.body().path("problems");
+            if (!problems.isArray() || problems.isEmpty()) {
+                return "Plugins and skills are installed as the account lists them.";
+            }
+            var out = new StringBuilder("Some plugin or skill steps failed (they are tried again before the next turn):\n");
+            problems.forEach(p -> out.append("- ").append(p.asText()).append('\n'));
+            return out.toString();
+        }
+        var remote = REMOTE.matcher(m);
+        if (!remote.matches()) {
+            return null;
+        }
+        Reply r;
+        if (remote.group(1) == null) {
+            r = send("GET", account + "/remote", authorization, null);
+        } else if (remote.group(1).equals("on") || remote.group(1).equals("start")) {
+            r = send("POST", account + "/remote/start", authorization, "{}");
+        } else {
+            r = send("POST", account + "/remote/stop", authorization, "{}");
+        }
+        return r.problem() != null ? r.problem() : remoteStatus(r.body());
+    }
+
+    static String remoteStatus(JsonNode s) {
+        if (!s.path("allowed").asBoolean()) {
+            return "Remote Control is off for this account: turn it on in the console "
+                    + "(Claude Code accounts → Remote Control, plugins and skills).";
+        }
+        if (!s.path("signedIn").asBoolean()) {
+            return "Remote Control needs a claude.ai sign-in: send `/login`.";
+        }
+        var state = s.path("state").asText();
+        return switch (state) {
+            case "RUNNING" -> "▶ Remote Control is running: open " + s.path("url").asText()
+                    + " or find it in the Claude app (Code tab). `/remote off` stops it.";
+            case "STARTING" -> "Remote Control is starting… `/remote` again in a few seconds shows its address.";
+            case "RESTARTING" -> "Remote Control stopped and is starting again.";
+            case "FAILED" -> "❌ Remote Control keeps stopping, so it was left off. Its last lines:\n\n```\n"
+                    + tailLines(s.path("lastOutput").asText(), 15) + "\n```\n\n`/remote on` tries again.";
+            default -> "Remote Control is off. `/remote on` starts it.";
+        };
+    }
+
+    private static String tailLines(String text, int n) {
+        var lines = text.lines().toList();
+        return String.join("\n", lines.subList(Math.max(0, lines.size() - n), lines.size()));
     }
 
     record Reply(JsonNode body, String problem) {
