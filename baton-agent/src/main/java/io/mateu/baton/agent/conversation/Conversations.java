@@ -183,7 +183,36 @@ public class Conversations {
         return out;
     }
 
-    /** A turn: what was asked, what was answered, what it cost. */
+    /**
+     * The question, kept as the turn starts (after its history was read): if the model then fails,
+     * times out or the user leaves, the conversation still says what was asked, next to whatever
+     * the turn did to the state.
+     */
+    public void ask(Conversation conversation, String asked) {
+        append(conversation, ConversationMessage.Role.USER, asked, 0, 0, 0);
+    }
+
+    /** The turn's answer and what the whole turn cost. */
+    public void answer(Conversation conversation, String answered, long inputTokens, long outputTokens,
+                       long totalTokens) {
+        append(conversation, ConversationMessage.Role.ASSISTANT, answered, inputTokens, outputTokens, totalTokens);
+    }
+
+    private void append(Conversation conversation, ConversationMessage.Role role, String text, long inputTokens,
+                        long outputTokens, long totalTokens) {
+        try {
+            timed("append", () -> {
+                repository.append(conversation.id(), List.of(new ConversationMessage(0, role, text, null)),
+                        inputTokens, outputTokens, totalTokens, clock.instant());
+                return null;
+            });
+        } catch (RuntimeException e) {
+            // Losing a message's record is bad; failing the turn over it would be worse.
+            log.error("Conversation {}: {} not saved: {}", conversation.id(), role, e.getMessage());
+        }
+    }
+
+    /** A whole turn at once: what was asked, what was answered, what it cost. */
     public void record(Conversation conversation, String asked, String answered, long inputTokens, long outputTokens,
                        long totalTokens) {
         var entries = List.of(

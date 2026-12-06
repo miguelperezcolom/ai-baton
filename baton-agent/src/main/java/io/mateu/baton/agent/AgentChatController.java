@@ -412,10 +412,10 @@ public class AgentChatController {
             if (config.claudeCode() != null) {
                 // Claude Code brings its own tools and keeps its own session (one per conversation):
                 // no MCP connections, no history to send, only the turn.
+                conversations.ask(conversation, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message));
                 var command = taskCommand(config, authorization, message);
                 if (command.isPresent()) {
-                    conversations.record(conversation, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message),
-                            command.get(), 0, 0, 0);
+                    conversations.answer(conversation, command.get(), 0, 0, 0);
                     tagResponse(observation, command.get());
                     outcome(observation, "task_command");
                     return command.get();
@@ -423,7 +423,7 @@ public class AgentChatController {
                 var answer = claudeCode().call(config.claudeCode(), authorization, conversation.id(), message,
                         config.systemPrompt());
                 var checked = checkOutput(config, answer.text().isBlank() ? "(no answer)" : answer.text(), authorization);
-                conversations.record(conversation, message, checked.text(), answer.inputTokens(),
+                conversations.answer(conversation, checked.text(), answer.inputTokens(),
                         answer.outputTokens(), answer.totalTokens());
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
@@ -461,6 +461,7 @@ public class AgentChatController {
                             states.snapshot(conversation, stateDefinition));
                 }
                 var history = conversations.history(conversation, config.historyMessages());
+                conversations.ask(conversation, message);
 
                 var turn = agentTurn.call(config, systemPrompt, history, message,
                         toolCallbacks.toArray(new org.springframework.ai.tool.ToolCallback[0]));
@@ -474,7 +475,7 @@ public class AgentChatController {
                 String raw = (content != null && !content.isBlank()) ? content : "(no answer)";
                 var checked = checkOutput(config, raw, authorization);
                 String result = parseNavigation(checked.text()).cleanText();
-                conversations.record(conversation, message, result, inputTokens, outputTokens, totalTokens);
+                conversations.answer(conversation, result, inputTokens, outputTokens, totalTokens);
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         inputTokens, outputTokens, totalTokens,
                         jwtIdentityReader.read(authorization), conversation.id());
@@ -669,10 +670,12 @@ public class AgentChatController {
             sink.next(jsonEvent("conversation", said));
 
             if (config.claudeCode() != null) {
+                conversations.ask(conversation, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message));
                 runClaudeCode(config, message);
                 return;
             }
             history = conversations.history(conversation, config.historyMessages());
+            conversations.ask(conversation, message);
             var stateDefinition = config.stateDefinition();
             io.mateu.baton.agent.conversation.AgentStates.Snapshot state = null;
             if (!stateDefinition.isEmpty()) {
@@ -764,8 +767,7 @@ public class AgentChatController {
         private void runClaudeCode(AgentConfig config, String message) {
             var command = taskCommand(config, authorization, message);
             if (command.isPresent()) {
-                conversations.record(conversation, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message),
-                        command.get(), 0, 0, 0);
+                conversations.answer(conversation, command.get(), 0, 0, 0);
                 Observation observation = this.observation;
                 if (observation != null) {
                     tagResponse(observation, command.get());
@@ -829,7 +831,7 @@ public class AgentChatController {
                     status("guardrails", "Checking the answer…", java.util.Map.of());
                 }
                 var checked = checkOutput(config, text.isBlank() ? "(no answer)" : text, authorization);
-                conversations.record(conversation, message, checked.text(), answer.inputTokens(),
+                conversations.answer(conversation, checked.text(), answer.inputTokens(),
                         answer.outputTokens(), answer.totalTokens());
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
@@ -938,7 +940,7 @@ public class AgentChatController {
                 }
                 var checked = checkOutput(config, !content.isBlank() ? content : "(no answer)", authorization);
                 String raw = checked.text();
-                conversations.record(conversation, message, raw, cost[0], cost[1], cost[2]);
+                conversations.answer(conversation, raw, cost[0], cost[1], cost[2]);
                 usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
                         cost[0], cost[1], cost[2], jwtIdentityReader.read(authorization), conversation.id());
                 tagResponse(observation, raw);

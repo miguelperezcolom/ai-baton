@@ -55,6 +55,21 @@ class ConversationsTest {
     }
 
     @Test
+    void a_question_is_kept_as_the_turn_starts_so_a_failed_turn_still_shows_it() {
+        var c = conversations.open(null, ANA, "tab-1", "travel", "Travel", "Palma, 4 nights").conversation();
+        conversations.ask(c, "Palma, 4 nights");
+        // The model failed: no answer. The question is there, and so is the next one.
+        assertEquals(1, conversations.get(ANA, c.id()).orElseThrow().messages());
+        conversations.ask(c, "Are you there?");
+        conversations.answer(c, "Yes. Which dates?", 10, 5, 15);
+        assertEquals(List.of(new UserMessage("Palma, 4 nights"), new UserMessage("Are you there?"),
+                new AssistantMessage("Yes. Which dates?")), conversations.history(c));
+        var saved = conversations.get(ANA, c.id()).orElseThrow();
+        assertEquals(3, saved.messages());
+        assertEquals(15, saved.totalTokens());
+    }
+
+    @Test
     void an_a2a_context_is_one_conversation_per_caller_and_agent() {
         var first = conversations.openContext("ctx-1", ANA, "travel", "Travel", "Plan a trip");
         assertTrue(first.started());

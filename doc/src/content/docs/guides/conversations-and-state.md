@@ -26,6 +26,9 @@ A conversation has its own id, separate from the browser tab's `sessionId`.
 - **What the model is shown.** The model gets the conversation's last `historyMessages` messages
   (a question and its answer are two) plus the agent's state. The default is 20; an agent can set
   its own. All messages are kept, but only that window is sent.
+- **When a turn fails.** The question is saved as the turn starts, and the answer when it ends. If
+  the model fails or times out, or the user leaves, the conversation still shows the question, next
+  to whatever the turn changed in the state.
 - **A2A.** A call with a `contextId` is a conversation of its caller, so a peer agent keeps its
   history and state across the calls in one context. Guardrail calls are never saved.
 - **Retention.** A conversation is deleted `BATON_CONVERSATION_RETENTION_DAYS` (default 180) after

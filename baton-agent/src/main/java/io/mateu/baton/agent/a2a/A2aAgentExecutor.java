@@ -175,6 +175,9 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                 var history = conversation != null
                         ? conversations.history(conversation, config.historyMessages())
                         : conversationStore.getHistory(sessionId);
+                if (conversation != null) {
+                    conversations.ask(conversation, message);
+                }
                 var toolArray = tools.toArray(new ToolCallback[0]);
                 var turn = media.isEmpty()
                         ? agentTurn.call(config, system.toString(), history, message, toolArray)
@@ -188,7 +191,7 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                         ? checked(GuardrailRunner.Side.OUTPUT, observation, config, answer, authorization, hop)
                         : answer;
                 if (conversation != null) {
-                    conversations.record(conversation, message, content, turn.inputTokens(), turn.outputTokens(),
+                    conversations.answer(conversation, content, turn.inputTokens(), turn.outputTokens(),
                             turn.totalTokens());
                 } else {
                     conversationStore.addExchange(sessionId, message, content);
