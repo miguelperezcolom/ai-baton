@@ -74,7 +74,39 @@ public class Conversations {
      */
     public Opened open(String requested, CallerIdentity caller, String sessionId, String agentId, String agentName,
                        String firstMessage) {
+        return open(requested, false, caller, sessionId, agentId, agentName, firstMessage);
+    }
+
+    /**
+     * @param fresh true to start a new conversation even when the tab has one. Without it, a message
+     *              that names no conversation goes on with the tab's last one: a chat client that
+     *              does not know about conversations keeps its history, as before they were saved.
+     */
+    public Opened open(String requested, boolean fresh, CallerIdentity caller, String sessionId, String agentId,
+                       String agentName, String firstMessage) {
         var owner = ownerOf(caller, sessionId);
+        var tabKey = sessionId == null || sessionId.isBlank() ? null : owner + "\n" + agentId + "\n" + sessionId;
+        if ((requested == null || requested.isBlank()) && !fresh && tabKey != null) {
+            requested = lastOfTab.get(tabKey);
+        }
+        var opened = openOrStart(requested, caller, owner, agentId, agentName, firstMessage);
+        if (tabKey != null) {
+            lastOfTab.put(tabKey, opened.conversation().id());
+        }
+        return opened;
+    }
+
+    /** The last conversation of each tab (owner, agent, session): bounded, in this replica's memory. */
+    private final java.util.Map<String, String> lastOfTab = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) {
+                    return size() > 10_000;
+                }
+            });
+
+    private Opened openOrStart(String requested, CallerIdentity caller, String owner, String agentId, String agentName,
+                               String firstMessage) {
         if (requested != null && !requested.isBlank()) {
             var found = timed("find", () -> repository.find(requested.strip()));
             if (found.isPresent() && found.get().ownerId().equals(owner) && found.get().agentId().equals(agentId)) {

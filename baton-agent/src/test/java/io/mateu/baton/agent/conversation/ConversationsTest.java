@@ -44,6 +44,17 @@ class ConversationsTest {
     }
 
     @Test
+    void a_client_that_names_no_conversation_goes_on_with_its_tabs_until_it_asks_for_a_new_one() {
+        var first = conversations.open(null, ANA, "tab-1", "travel", "Travel", "hi").conversation();
+        assertEquals(first.id(), conversations.open(null, ANA, "tab-1", "travel", "Travel", "again").conversation().id());
+        assertNotEquals(first.id(), conversations.open(null, ANA, "tab-2", "travel", "Travel", "hi").conversation().id());
+        var fresh = conversations.open(null, true, ANA, "tab-1", "travel", "Travel", "new topic");
+        assertTrue(fresh.started());
+        assertEquals(fresh.conversation().id(),
+                conversations.open(null, ANA, "tab-1", "travel", "Travel", "more").conversation().id());
+    }
+
+    @Test
     void an_a2a_context_is_one_conversation_per_caller_and_agent() {
         var first = conversations.openContext("ctx-1", ANA, "travel", "Travel", "Plan a trip");
         assertTrue(first.started());
@@ -116,7 +127,7 @@ class ConversationsTest {
     void old_conversations_go() {
         var c = conversations.open(null, ANA, "t", "travel", "Travel", "old").conversation();
         clock.advance(Duration.ofDays(31));
-        var fresh = conversations.open(null, ANA, "t", "travel", "Travel", "new").conversation();
+        var fresh = conversations.open(null, true, ANA, "t", "travel", "Travel", "new").conversation();
         assertEquals(1, conversations.purge());
         assertTrue(conversations.get(ANA, c.id()).isEmpty());
         assertTrue(conversations.get(ANA, fresh.id()).isPresent());

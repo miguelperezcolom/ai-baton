@@ -37,7 +37,7 @@ class AgentStatesTest {
     final AgentStates states = AgentStates.inMemory(memory);
 
     Conversation open() {
-        return conversations.open(null, ConversationsTest.ANA, "tab", "booking", "Booking", "hi").conversation();
+        return conversations.open(null, true, ConversationsTest.ANA, "tab", "booking", "Booking", "hi").conversation();
     }
 
     @SuppressWarnings("unchecked")

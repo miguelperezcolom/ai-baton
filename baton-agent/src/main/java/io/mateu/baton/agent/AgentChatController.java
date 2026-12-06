@@ -401,7 +401,8 @@ public class AgentChatController {
                 return GuardrailRunner.refusal(GuardrailRunner.Side.INPUT, input);
             }
             String message = input.text();
-            var conversation = conversations.open(request.conversationId(), jwtIdentityReader.read(authorization),
+            var conversation = conversations.open(request.conversationId(), Boolean.TRUE.equals(request.newConversation()),
+                    jwtIdentityReader.read(authorization),
                     sessionId, config.agentId(), config.agentName(),
                     io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message)).conversation();
             if (response != null) {
@@ -654,7 +655,8 @@ public class AgentChatController {
                 return;
             }
             String message = input.text();
-            var opened = conversations.open(request.conversationId(), jwtIdentityReader.read(authorization),
+            var opened = conversations.open(request.conversationId(), Boolean.TRUE.equals(request.newConversation()),
+                    jwtIdentityReader.read(authorization),
                     sessionId, config.agentId(), config.agentName(),
                     io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message));
             conversation = opened.conversation();

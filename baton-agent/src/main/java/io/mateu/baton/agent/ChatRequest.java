@@ -30,16 +30,23 @@ public record ChatRequest(
         String currentRoute,
         String locale,
         Map<String, Object> context,
-        String conversationId
+        String conversationId,
+        /** True to start a new conversation; without it and without a conversationId, the tab's goes on. */
+        Boolean newConversation
 ) {
+    public ChatRequest(String message, String sessionId, List<MenuEntry> menuContext, String currentRoute,
+                       String locale, Map<String, Object> context, String conversationId) {
+        this(message, sessionId, menuContext, currentRoute, locale, context, conversationId, null);
+    }
+
     public ChatRequest(String message, String sessionId, List<MenuEntry> menuContext,
                        String currentRoute, String locale) {
-        this(message, sessionId, menuContext, currentRoute, locale, null, null);
+        this(message, sessionId, menuContext, currentRoute, locale, null, null, null);
     }
 
     public ChatRequest(String message, String sessionId, List<MenuEntry> menuContext,
                        String currentRoute, String locale, Map<String, Object> context) {
-        this(message, sessionId, menuContext, currentRoute, locale, context, null);
+        this(message, sessionId, menuContext, currentRoute, locale, context, null, null);
     }
 
     /** The route (with its query) the user is looking at, or null when the client says nothing. */

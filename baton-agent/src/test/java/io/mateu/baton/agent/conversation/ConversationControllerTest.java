@@ -64,7 +64,7 @@ class ConversationControllerTest {
     void a_full_page_says_where_the_next_starts() {
         var ana = new CallerIdentity("sub-ana", "ana", List.of(), null);
         for (int i = 0; i < 3; i++) {
-            conversations.open(null, ana, "t", "travel", "Travel", "c" + i);
+            conversations.open(null, true, ana, "t", "travel", "Travel", "c" + i);
         }
         var page = (ConversationController.Page) controller.list("Bearer ana", null, false, null, 2).getBody();
         assertEquals(2, page.items().size());
