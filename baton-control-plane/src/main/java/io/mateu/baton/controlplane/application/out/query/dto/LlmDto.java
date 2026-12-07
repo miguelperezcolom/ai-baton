@@ -2,6 +2,7 @@ package io.mateu.baton.controlplane.application.out.query.dto;
 
 import io.mateu.baton.controlplane.domain.aggregates.llm.vo.LlmProvider;
 
+import io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity;
 import java.time.LocalDateTime;
 
 /**
@@ -21,5 +22,14 @@ public record LlmDto(
         Integer maxTokens,
         boolean credentialSet,
         boolean enabled,
-        LocalDateTime created) {
+        LocalDateTime created,
+        /** Null when the model is paid for with its API key. */
+        WorkloadIdentity workloadIdentity) {
+
+    public LlmDto(String id, String name, LlmProvider provider, String model, String baseUrl,
+                  Double temperature, Integer maxTokens, boolean credentialSet, boolean enabled,
+                  LocalDateTime created) {
+        this(id, name, provider, model, baseUrl, temperature, maxTokens, credentialSet, enabled,
+                created, null);
+    }
 }

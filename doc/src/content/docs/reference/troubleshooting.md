@@ -20,6 +20,8 @@ description: "Common problems running Baton, what causes them and how to fix the
 | The answer is a sentence about a model, budget or agent instead of an answer | The control plane refused the request (HTTP 409) and the runtime shows why: the agent's model is missing or has no key, a budget is spent, or the agent is disabled. Fix the entry it names. |
 | Answers are slow or poor with the local model | `qwen2.5:3b` runs on the CPU and is small. Use a bigger model, or Claude or OpenAI. See [Quickstart](/guides/quickstart/#using-claude-instead-of-the-local-model). |
 | The call fails after some minutes | One model call may take at most `BATON_LLM_TIMEOUT` (default `PT5M`). Raise it for slow local hardware. |
+| "uses workload identity, and its token file … cannot be read" | The agent pod has no token at the path the model's entry names (default `/var/run/secrets/anthropic/token`). Mount a projected service account token there. See [Anthropic workload identity](/catalogues/models/#anthropic-workload-identity). |
+| A model with workload identity answers 401 or 403 | Anthropic refused the token exchange: the token's issuer, subject or audience does not match the federation rule, or the rule covers more than one workspace and the entry names none. Check the rule on Anthropic's side and the entry's `workspaceId`. |
 | The agent does not use a tool or source | Check **Preview resolved configuration** on the agent: disabled or unreachable entries are dropped with a warning. Then improve the tool's or source's description, which is what the model reads. |
 | An MCP server's tools are missing | The runtime opens a new connection per prompt and skips a server that does not connect within 5 seconds. Use **Test connection** on the server's entry. |
 

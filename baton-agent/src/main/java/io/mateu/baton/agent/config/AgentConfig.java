@@ -72,8 +72,28 @@ public record AgentConfig(
                              boolean allowServiceCallers, String url) {
     }
 
+    /**
+     * {@code workloadIdentity} is set when the model is paid for with Anthropic's workload identity
+     * federation; then {@code apiKey} is null and the agent exchanges its own platform token.
+     */
     public record Llm(String id, String name, String provider, String model, String baseUrl,
-                      Double temperature, Integer maxTokens, String apiKey) {
+                      Double temperature, Integer maxTokens, String apiKey,
+                      WorkloadIdentity workloadIdentity) {
+
+        public Llm(String id, String name, String provider, String model, String baseUrl,
+                   Double temperature, Integer maxTokens, String apiKey) {
+            this(id, name, provider, model, baseUrl, temperature, maxTokens, apiKey, null);
+        }
+
+        public boolean usesWorkloadIdentity() {
+            return workloadIdentity != null;
+        }
+    }
+
+    /** Which Anthropic federation rule to exchange this agent's platform token against. */
+    public record WorkloadIdentity(String organizationId, String federationRuleId,
+                                   String serviceAccountId, String workspaceId,
+                                   String identityTokenFile) {
     }
 
     /**

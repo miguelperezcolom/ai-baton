@@ -28,6 +28,10 @@ public class CreateLlmUseCase {
         var llm = Llm.of(id, new Name(command.name()), command.provider(),
                 new ModelName(command.model()), blankToNull(command.baseUrl()),
                 new SamplingOptions(command.temperature(), command.maxTokens()));
+        if (command.workloadIdentity() != null) {
+            llm.update(llm.getName(), llm.getProvider(), llm.getModel(), llm.getBaseUrl(),
+                    llm.getSampling(), llm.getEnabled(), command.workloadIdentity());
+        }
         // The key is encrypted here and never held in the clear beyond this statement — the
         // aggregate only ever receives ciphertext. See Credential.
         if (command.apiKey() != null && !command.apiKey().isBlank()) {

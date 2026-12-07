@@ -8,6 +8,7 @@ import io.mateu.baton.controlplane.application.out.repository.RagRepository;
 import io.mateu.baton.controlplane.domain.aggregates.agent.Agent;
 import io.mateu.baton.controlplane.domain.aggregates.agent.vo.AgentId;
 import io.mateu.baton.controlplane.domain.aggregates.llm.Llm;
+import io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -66,10 +67,19 @@ public class ResolveAgentConfigUseCase {
     /** The provider name of the {@link ResolvedLlm} a Claude Code agent is given in place of a model. */
     public static final String CLAUDE_CODE_PROVIDER = "CLAUDE_CODE";
 
-    /** An LLM with its key in the clear. Never leaves this service except to the config endpoint. */
+    /**
+     * An LLM with its key in the clear. Never leaves this service except to the config endpoint.
+     * An entry paid for with workload identity has no key here: {@code workloadIdentity} tells the
+     * agent which federation rule to exchange its own platform token against.
+     */
     public record ResolvedLlm(String id, String name, String provider, String model,
                               String baseUrl, Double temperature, Integer maxTokens,
-                              String apiKey) {
+                              String apiKey, WorkloadIdentity workloadIdentity) {
+
+        public ResolvedLlm(String id, String name, String provider, String model, String baseUrl,
+                           Double temperature, Integer maxTokens, String apiKey) {
+            this(id, name, provider, model, baseUrl, temperature, maxTokens, apiKey, null);
+        }
     }
 
     /**
@@ -281,7 +291,8 @@ public class ResolveAgentConfigUseCase {
                 new ResolvedLlm(llm.getId().value(), llm.getName().value(),
                         llm.getProvider().name(), llm.getModel().value(), llm.getBaseUrl(),
                         llm.getSampling().temperature(), llm.getSampling().maxTokens(),
-                        cipher.decrypt(llm.getCredential().cipherText())),
+                        llm.usesWorkloadIdentity() ? null : cipher.decrypt(llm.getCredential().cipherText()),
+                        llm.getWorkloadIdentity()),
                 mcps, rags, peers, ResolvedGuardrails.none(), warnings, agent.getOutputSchema(), null,
                 agent.getState(), agent.getHistoryMessages());
     }

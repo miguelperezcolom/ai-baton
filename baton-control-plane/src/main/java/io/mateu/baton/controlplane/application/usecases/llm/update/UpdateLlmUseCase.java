@@ -23,7 +23,7 @@ public class UpdateLlmUseCase {
         llm.update(new Name(command.name()), command.provider(), new ModelName(command.model()),
                 command.baseUrl() == null || command.baseUrl().isBlank() ? null : command.baseUrl(),
                 new SamplingOptions(command.temperature(), command.maxTokens()),
-                new Enabled(command.enabled()));
+                new Enabled(command.enabled()), command.workloadIdentity());
         repository.save(llm);
     }
 }
