@@ -1,0 +1,68 @@
+{
+  "realm": "baton",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      {"name": "baton-admin", "description": "Opens the console: every catalogue, credentials included."},
+      {"name": "baton-activity-admin", "description": "Sees everyone's agent activity and may pause, resume or cancel any of it, on the record."},
+      {"name": "baton-user", "description": "Chats with the agents."},
+      {"name": "flow-runner", "description": "Calls catalogued API operations through api-mcp's operations gateway."}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "baton-console",
+      "name": "Baton console",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://${BATON_HOST}/*"],
+      "webOrigins": ["https://${BATON_HOST}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://${BATON_HOST}/*"
+      },
+      "protocolMappers": [
+        {"name": "baton-agent audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "config": {"included.client.audience": "baton-agent", "access.token.claim": "true", "id.token.claim": "false"}},
+        {"name": "baton-api-mcp audience", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
+         "config": {"included.client.audience": "baton-api-mcp", "access.token.claim": "true", "id.token.claim": "false"}}
+      ]
+    },
+    {
+      "clientId": "baton-agent",
+      "name": "Baton agent runtime: exchanges a person's token for one an MCP server alone accepts",
+      "publicClient": false,
+      "secret": "${BATON_AGENT_EXCHANGE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {"standard.token.exchange.enabled": "true"}
+    },
+    {
+      "clientId": "baton-api-mcp",
+      "name": "Baton api-mcp: exchanges a caller's token for one an API alone accepts",
+      "publicClient": false,
+      "secret": "${BATON_API_MCP_EXCHANGE_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {"standard.token.exchange.enabled": "true"}
+    }
+  ],
+  "users": [
+    {
+      "username": "${BATON_ADMIN_USER}",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "${BATON_ADMIN_EMAIL}",
+      "credentials": [{"type": "password", "value": "${BATON_ADMIN_PASSWORD}", "temporary": true}],
+      "realmRoles": ["baton-admin", "baton-activity-admin", "baton-user", "default-roles-baton"]
+    }
+  ]
+}

@@ -1,0 +1,366 @@
+# Baton on Kubernetes. deploy.sh fills in the ${…} values and creates the Secret `baton`;
+# the same shape as deploy/compose, with the identity provider outside (an existing Keycloak).
+# A ceiling on what the namespace may reserve, so it never makes the cluster buy more than this many
+# machines' worth of CPU and memory (with an autoscaler, requests are what turn into nodes, and money).
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: baton, namespace: ${NS}}
+spec:
+  hard:
+    requests.cpu: "${QUOTA_CPU}"
+    requests.memory: ${QUOTA_MEMORY}
+    limits.memory: ${QUOTA_MEMORY_LIMIT}
+    requests.storage: ${QUOTA_STORAGE}
+    persistentvolumeclaims: "4"
+    pods: "20"
+---
+# Defaults for any container that doesn't say: the quota above requires requests on every pod.
+apiVersion: v1
+kind: LimitRange
+metadata: {name: baton, namespace: ${NS}}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 64Mi}
+      default: {memory: 256Mi}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: baton-config, namespace: ${NS}}
+data:
+  BATON_OIDC_ISSUER: "${OIDC_ISSUER}"
+  BATON_OIDC_JWKS_URI: "${OIDC_INTERNAL}/protocol/openid-connect/certs"
+  BATON_CONTROL_PLANE_URL: http://control-plane:8110
+  BATON_AGENT_URL: http://agent:8095
+  BATON_CLAUDE_CODE_URL: http://claude-code:8120
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-init, namespace: ${NS}}
+data:
+  10-databases.sql: |
+    CREATE EXTENSION IF NOT EXISTS vector;
+    CREATE DATABASE baton_workflow OWNER baton;
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: ${NS}}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres, namespace: ${NS}}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      securityContext: {fsGroup: 999}
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg17
+          env:
+            - {name: POSTGRES_DB, value: baton}
+            - {name: POSTGRES_USER, value: baton}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: baton, key: BATON_DB_PASSWORD}}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "baton", "-d", "baton"]}
+            periodSeconds: 5
+          resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - {name: init, configMap: {name: postgres-init}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: control-plane, namespace: ${NS}}
+spec:
+  selector: {app: control-plane}
+  ports: [{port: 8110}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: control-plane, namespace: ${NS}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: control-plane}}
+  template:
+    metadata: {labels: {app: control-plane}}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      # The first start embeds Baton's documentation: wait until the embedding model answers.
+      initContainers:
+        - name: wait-for-embeddings
+          image: busybox:1.37
+          command: ["sh", "-c", "until wget -qO- ${EMBEDDINGS_URL}/health >/dev/null 2>&1; do sleep 5; done"]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+      containers:
+        - name: control-plane
+          image: ghcr.io/miguelperezcolom/baton-control-plane:${BATON_VERSION}
+          # A moving tag (main) must be pulled again on every restart.
+          imagePullPolicy: Always
+          envFrom: [{configMapRef: {name: baton-config}}]
+          env:
+            - {name: BATON_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: baton, key: BATON_SERVICE_TOKEN}}}
+            - {name: BATON_CRYPTO_KEY, valueFrom: {secretKeyRef: {name: baton, key: BATON_CRYPTO_KEY}}}
+            - {name: BATON_DB_URL, value: "jdbc:postgresql://postgres:5432/baton"}
+            - {name: BATON_DB_PASSWORD, valueFrom: {secretKeyRef: {name: baton, key: BATON_DB_PASSWORD}}}
+            - {name: BATON_SEED_LLM_PROVIDER, value: "${SEED_LLM_PROVIDER}"}
+            - {name: BATON_SEED_LLM_MODEL, value: "${SEED_LLM_MODEL}"}
+            - {name: BATON_SEED_LLM_API_KEY, valueFrom: {secretKeyRef: {name: baton, key: BATON_SEED_LLM_API_KEY, optional: true}}}
+            - {name: BATON_SEED_EMBEDDINGS_URL, value: "${EMBEDDINGS_URL}"}
+            - {name: BATON_SEED_RAG_URL, valueFrom: {secretKeyRef: {name: baton, key: BATON_SEED_RAG_URL}}}
+          ports: [{containerPort: 8110}]
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8110}
+            periodSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet: {path: /actuator/health/readiness, port: 8110}
+            periodSeconds: 5
+            failureThreshold: 120
+          resources: {requests: {cpu: 200m, memory: 768Mi}, limits: {memory: 1536Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: agent, namespace: ${NS}}
+spec:
+  selector: {app: agent}
+  ports: [{port: 8095}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: agent, namespace: ${NS}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: agent}}
+  template:
+    metadata: {labels: {app: agent}}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      containers:
+        - name: agent
+          image: ghcr.io/miguelperezcolom/baton-agent:${BATON_VERSION}
+          # A moving tag (main) must be pulled again on every restart.
+          imagePullPolicy: Always
+          envFrom: [{configMapRef: {name: baton-config}}]
+          env:
+            - {name: BATON_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: baton, key: BATON_SERVICE_TOKEN}}}
+            - {name: BATON_AGENT_DB_URL, value: "jdbc:postgresql://postgres:5432/baton"}
+            - {name: BATON_AGENT_DB_SCHEMA, value: baton_agent}
+            - {name: BATON_AGENT_DB_USERNAME, value: baton}
+            - {name: BATON_AGENT_DB_PASSWORD, valueFrom: {secretKeyRef: {name: baton, key: BATON_DB_PASSWORD}}}
+            - {name: BATON_TOKEN_EXCHANGE_TOKEN_URL, value: "${OIDC_INTERNAL}/protocol/openid-connect/token"}
+            - {name: BATON_TOKEN_EXCHANGE_CLIENT_ID, value: baton-agent}
+            - {name: BATON_TOKEN_EXCHANGE_CLIENT_SECRET, valueFrom: {secretKeyRef: {name: baton, key: BATON_AGENT_EXCHANGE_SECRET}}}
+          ports: [{containerPort: 8095}]
+          readinessProbe:
+            tcpSocket: {port: 8095}
+            periodSeconds: 5
+          resources: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 1Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: api-mcp, namespace: ${NS}}
+spec:
+  selector: {app: api-mcp}
+  ports: [{port: 8113}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api-mcp, namespace: ${NS}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: api-mcp}}
+  template:
+    metadata: {labels: {app: api-mcp}}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      containers:
+        - name: api-mcp
+          image: ghcr.io/miguelperezcolom/baton-api-mcp:${BATON_VERSION}
+          # A moving tag (main) must be pulled again on every restart.
+          imagePullPolicy: Always
+          envFrom: [{configMapRef: {name: baton-config}}]
+          env:
+            - {name: BATON_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: baton, key: BATON_SERVICE_TOKEN}}}
+          ports: [{containerPort: 8113}]
+          readinessProbe:
+            tcpSocket: {port: 8113}
+            periodSeconds: 5
+          resources: {requests: {cpu: 100m, memory: 384Mi}, limits: {memory: 768Mi}}
+---
+# Claude Code with a person's own subscription. Never exposed: only the agent runtime calls it.
+apiVersion: v1
+kind: Service
+metadata: {name: claude-code, namespace: ${NS}}
+spec:
+  selector: {app: claude-code}
+  ports: [{port: 8120}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: claude-code-workspaces, namespace: ${NS}}
+spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 20Gi}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: claude-code, namespace: ${NS}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: claude-code}}
+  template:
+    metadata: {labels: {app: claude-code}}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      securityContext: {fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch}
+      containers:
+        - name: claude-code
+          image: ghcr.io/miguelperezcolom/baton-claude-code:${BATON_VERSION}
+          # A moving tag (main) must be pulled again on every restart.
+          imagePullPolicy: Always
+          envFrom: [{configMapRef: {name: baton-config}}]
+          env:
+            - {name: BATON_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: baton, key: BATON_SERVICE_TOKEN}}}
+          ports: [{containerPort: 8120}]
+          readinessProbe:
+            tcpSocket: {port: 8120}
+            periodSeconds: 5
+          resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 4Gi}}
+          volumeMounts: [{name: workspaces, mountPath: /workspaces}]
+      volumes:
+        - {name: workspaces, persistentVolumeClaim: {claimName: claude-code-workspaces}}
+---
+# The one address the browser uses, as in compose: the console, the chat under /ai, and nothing
+# that is service to service (/a2a, /internal).
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: proxy, namespace: ${NS}}
+data:
+  Caddyfile: |
+    {
+      auto_https off
+      admin off
+    }
+    :8480 {
+      handle /ai/* {
+        reverse_proxy agent:8095 {
+          flush_interval -1
+        }
+      }
+      handle /a2a/* {
+        respond 404
+      }
+      handle /internal/* {
+        respond 404
+      }
+      handle {
+        reverse_proxy control-plane:8110 {
+          flush_interval -1
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata: {name: proxy, namespace: ${NS}}
+spec:
+  selector: {app: proxy}
+  ports: [{port: 8480}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: proxy, namespace: ${NS}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: proxy}}
+  template:
+    metadata:
+      labels: {app: proxy}
+      annotations: {baton/caddyfile: "${CADDYFILE_SHA}"}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      containers:
+        - name: caddy
+          image: caddy:2.10-alpine
+          ports: [{containerPort: 8480}]
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+          volumeMounts: [{name: caddyfile, mountPath: /etc/caddy}]
+      volumes:
+        - {name: caddyfile, configMap: {name: proxy}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: baton
+  namespace: ${NS}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 20m
+spec:
+  ingressClassName: nginx
+  tls: [{hosts: ["${BATON_HOST}"], secretName: baton-tls}]
+  rules:
+    - host: "${BATON_HOST}"
+      http:
+        paths: [{path: /, pathType: Prefix, backend: {service: {name: proxy, port: {number: 8480}}}}]
+---
+# The RAG embedding model, in the namespace: a small multilingual model behind an OpenAI-shaped
+# /v1/embeddings (Text Embeddings Inference). The weights are downloaded at start into an emptyDir.
+apiVersion: v1
+kind: Service
+metadata: {name: embeddings, namespace: ${NS}}
+spec:
+  selector: {app: embeddings}
+  ports: [{port: 80, targetPort: 3000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: embeddings, namespace: ${NS}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: embeddings}}
+  template:
+    metadata: {labels: {app: embeddings}}
+    spec:
+      # Where the cluster's workloads live: amd64 (Hetzner's CAX line is arm64) in one region, next to their volumes.
+      nodeSelector: {kubernetes.io/arch: amd64, topology.kubernetes.io/region: "${REGION}"}
+      containers:
+        - name: tei
+          image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
+          args: ["--model-id", "intfloat/multilingual-e5-small", "--port", "3000", "--auto-truncate"]
+          env: [{name: HUGGINGFACE_HUB_CACHE, value: /data}]
+          ports: [{containerPort: 3000}]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
+          resources: {requests: {cpu: 250m, memory: 512Mi}, limits: {memory: 3Gi}}
+          readinessProbe:
+            httpGet: {path: /health, port: 3000}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 30
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes: [{name: data, emptyDir: {}}]
