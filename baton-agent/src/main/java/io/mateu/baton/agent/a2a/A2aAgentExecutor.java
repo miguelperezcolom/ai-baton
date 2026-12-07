@@ -167,6 +167,7 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                     system.append("\n\n").append(peerContext);
                 }
                 system.append("\n\n").append(A2A_NOTE);
+                system.append("\n\n").append(io.mateu.baton.agent.Today.line());
                 if (!stateDefinition.isEmpty()) {
                     system.append("\n\n").append(io.mateu.baton.agent.conversation.StateTool.prompt(stateDefinition,
                             states.snapshot(conversation, stateDefinition)));

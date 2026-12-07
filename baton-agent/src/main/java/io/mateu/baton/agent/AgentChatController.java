@@ -300,6 +300,7 @@ public class AgentChatController {
         if (!menuPrompt.isBlank()) {
             sb.append("\n\n").append(menuPrompt);
         }
+        sb.append("\n\n").append(Today.line());
         return sb.toString();
     }
 
