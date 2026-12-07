@@ -14,7 +14,23 @@ public record Account(String id, String name, String owner, List<String> reposit
                       boolean allowServiceCallers, String token, String githubToken,
                       int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
                       boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
-                      List<String> skills) {
+                      List<String> skills, String effort, int maxConcurrentTasks) {
+
+    /** How many of an account's background tasks run at once when it does not say. */
+    public static final int DEFAULT_MAX_CONCURRENT_TASKS = 2;
+
+    /** Without per-account effort and task concurrency: their defaults. */
+    public Account(String id, String name, String owner, List<String> repositories, String model,
+                   String permissionMode, List<String> allowedTools, List<String> disallowedTools,
+                   Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
+                   boolean allowServiceCallers, String token, String githubToken,
+                   int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
+                   boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
+                   List<String> skills) {
+        this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
+                timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, taskTimeoutMinutes,
+                notifyEmail, notifyUrl, remoteControl, pluginMarketplaces, plugins, skills, null, 0);
+    }
 
     /** Without Remote Control, plugins and skills. */
     public Account(String id, String name, String owner, List<String> repositories, String model,
@@ -24,7 +40,7 @@ public record Account(String id, String name, String owner, List<String> reposit
                    int taskTimeoutMinutes, String notifyEmail, String notifyUrl) {
         this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
                 timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, taskTimeoutMinutes,
-                notifyEmail, notifyUrl, false, List.of(), List.of(), List.of());
+                notifyEmail, notifyUrl, false, List.of(), List.of(), List.of(), null, 0);
     }
 
     /** Without background-task settings: their defaults. */
@@ -48,6 +64,9 @@ public record Account(String id, String name, String owner, List<String> reposit
         }
         if (taskTimeoutMinutes <= 0) {
             taskTimeoutMinutes = 240;
+        }
+        if (maxConcurrentTasks <= 0) {
+            maxConcurrentTasks = DEFAULT_MAX_CONCURRENT_TASKS;
         }
     }
 

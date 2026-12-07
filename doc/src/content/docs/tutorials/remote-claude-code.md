@@ -75,7 +75,16 @@ For something long, make it a task: it keeps going after you close the chat, or 
 /task Update every dependency of your-repo to its latest version, fix what breaks, and open a pull request
 ```
 
-The answer is the task's id. Later, from anywhere, `/tasks` shows how far along it is (a bar, once
+The answer is the task's id and its branch, `baton/task-<id>`: each task works in a git worktree
+of its own, starting from the default branch as GitHub has it now, so two or three can run at once
+(the account's **Max concurrent tasks**, 2 by default) and your chat never sees their half-done
+changes. A task can also say which model and how much effort it wants:
+
+```text
+/task --model sonnet --effort low Fix the typos in the README of your-repo
+```
+
+Later, from anywhere, `/tasks` shows how far along it is (a bar, once
 Claude Code has told it its plan) and what it is doing, and `/tasks <id>` shows its answer once it
 has finished. The console's **Activity** page shows the same, refreshing itself: open it to watch.
 
@@ -83,11 +92,13 @@ To be told when it ends, set the account's **Notify webhook**. For example,
 `https://ntfy.sh/<a-topic-of-yours>` sends a push to the ntfy app on your phone. Alternatively,
 set **Notify email** if the service has mail settings.
 
-Need to stop it for a while, say to use the work tree yourself? `/pause <id>` stops it at its next
+Need to stop it for a while? `/pause <id>` stops it at its next
 safe point, keeping its conversation, and `/resume <id>` carries it on where it left off; add an
 instruction to steer it: `/resume <id> skip the Spring Boot upgrade`. When a task cannot go on
 without you, it ends with a question, marked **needs you** (and notified): `/answer <id> yes, go
-ahead` continues it. The [Agent activity](/guides/agent-activity/) guide has the details.
+ahead` continues it. When you are done with it, `/remove <id>` frees its work tree; its branch is
+kept if it holds work that is nowhere else. The [Agent activity](/guides/agent-activity/) guide has
+the details.
 
 ## 8. Watch it from your phone
 

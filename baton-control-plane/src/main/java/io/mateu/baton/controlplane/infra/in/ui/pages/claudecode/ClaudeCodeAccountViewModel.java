@@ -98,8 +98,14 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
 
     @Section("Behaviour")
     @HiddenInList
-    @Help("opus, sonnet or a full model name. Empty for Claude Code's default.")
+    @Help("opus, sonnet, haiku, fable or a full model name. Empty for Claude Code's default. A task "
+            + "may ask for another: /task --model sonnet …")
     String model;
+
+    @HiddenInList
+    @Help("low, medium, high, xhigh or max. Empty for Claude Code's default. A task may ask for "
+            + "another: /task --effort high …")
+    String effort;
 
     @HiddenInList
     @Help("Nobody is at the keyboard to approve a tool, so what the mode and the allowed tools do "
@@ -136,6 +142,11 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     boolean allowServiceCallers;
 
     @Section("Background tasks")
+    @HiddenInList
+    @Help("How many tasks run at once (1 to 10). Each runs in a git worktree of its own, on branch "
+            + "baton/task-<id>; the rest wait in order.")
+    int maxConcurrentTasks = ClaudeCodeSettings.DEFAULT_MAX_CONCURRENT_TASKS;
+
     @HiddenInList
     @Help("A task (/task in the chat) still running after this is stopped. At most 1440 (24 h).")
     int taskTimeoutMinutes = ClaudeCodeSettings.DEFAULT_TASK_TIMEOUT_MINUTES;
@@ -218,6 +229,8 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         var s = dto.settings();
         repositories = String.join("\n", s.repositories());
         model = s.model();
+        effort = s.effort();
+        maxConcurrentTasks = s.maxConcurrentTasks();
         permissionMode = s.permissionMode();
         allowedTools = String.join("\n", s.allowedTools());
         disallowedTools = String.join("\n", s.disallowedTools());
@@ -259,7 +272,7 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         return new ClaudeCodeSettings(lines(repositories), model, permissionMode, lines(allowedTools),
                 lines(disallowedTools), maxTurns, timeoutMinutes, appendSystemPrompt,
                 allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
-                lines(pluginMarketplaces), lines(plugins), lines(skills));
+                lines(pluginMarketplaces), lines(plugins), lines(skills), effort, maxConcurrentTasks);
     }
 
     static List<String> lines(String text) {

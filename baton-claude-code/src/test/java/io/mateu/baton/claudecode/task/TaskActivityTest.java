@@ -26,7 +26,8 @@ class TaskActivityTest {
     Path tmp;
 
     final List<Task> notified = new CopyOnWriteArrayList<>();
-    final Account account = FakeClaude.account("anas", "ana");
+    // One task at a time, so the order is what these tests look at; parallel tasks have their own.
+    final Account account = FakeClaude.account("anas", "ana", List.of(), null, 1);
     final Task.Origin origin = new Task.Origin("sub-ana", "ana", List.of(), null, null, null, null);
     final TaskQueue.Actor ana = new TaskQueue.Actor("ana", false);
 

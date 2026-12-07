@@ -54,6 +54,18 @@ public class TaskStore {
         return read(dir(account).resolve(id + ".json"));
     }
 
+    /** Forgets a task. */
+    public synchronized void delete(String account, String id) {
+        if (!id.matches("[A-Za-z0-9-]+")) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(dir(account).resolve(id + ".json"));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Task " + id + " could not be removed", e);
+        }
+    }
+
     /** The account's tasks, newest first. */
     public synchronized List<Task> list(String account) {
         var dir = dir(account);

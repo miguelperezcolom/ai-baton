@@ -31,6 +31,16 @@ public final class ClaudeCodeCommand {
      */
     public static List<String> arguments(String binary, Account account, UUID session, boolean resume,
                                          String agentSystemPrompt, String taskTools) {
+        return arguments(binary, account, session, resume, agentSystemPrompt, taskTools, null, null);
+    }
+
+    /**
+     * @param model  {@code --model} for this turn; null for the account's
+     * @param effort {@code --effort} for this turn; null for the account's (and none when it has none)
+     */
+    public static List<String> arguments(String binary, Account account, UUID session, boolean resume,
+                                         String agentSystemPrompt, String taskTools, String model,
+                                         String effort) {
         var args = new ArrayList<String>();
         args.add(binary);
         args.add("-p");
@@ -40,9 +50,15 @@ public final class ClaudeCodeCommand {
         args.add("--permission-mode");
         args.add(account.permissionMode() == null || account.permissionMode().isBlank()
                 ? "acceptEdits" : account.permissionMode());
-        if (account.model() != null && !account.model().isBlank()) {
+        var useModel = model != null && !model.isBlank() ? model : account.model();
+        if (useModel != null && !useModel.isBlank()) {
             args.add("--model");
-            args.add(account.model());
+            args.add(useModel);
+        }
+        var useEffort = effort != null && !effort.isBlank() ? effort : account.effort();
+        if (useEffort != null && !useEffort.isBlank()) {
+            args.add("--effort");
+            args.add(useEffort);
         }
         if (account.maxTurns() != null) {
             args.add("--max-turns");

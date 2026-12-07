@@ -31,7 +31,21 @@ public class ClaudeCodeActivityClient {
                            String started, String ended, long seconds, String progress, int toolsUsed,
                            List<String> lastTools, String result, Integer ahead, Integer done, Integer total,
                            String step, boolean needsInput, String question, int runs, Double costUsd,
-                           List<Action> history) {
+                           List<Action> history, String model, String effort, String branch) {
+
+        /** With the account's model and effort, in its work tree. */
+        public TaskView(String id, String account, String owner, String state, String title, String created,
+                        String started, String ended, long seconds, String progress, int toolsUsed,
+                        List<String> lastTools, String result, Integer ahead, Integer done, Integer total,
+                        String step, boolean needsInput, String question, int runs, Double costUsd,
+                        List<Action> history) {
+            this(id, account, owner, state, title, created, started, ended, seconds, progress, toolsUsed, lastTools,
+                    result, ahead, done, total, step, needsInput, question, runs, costUsd, history, null, null, null);
+        }
+    }
+
+    /** A removed task, and what of its work was kept. */
+    public record Removed(String id, String branch, List<String> kept) {
     }
 
     public record Action(String at, String who, String what, boolean admin, String note) {
@@ -100,6 +114,10 @@ public class ClaudeCodeActivityClient {
 
     public TaskView cancel(String account, String id, String bearer) {
         return read(call("POST", path(account, id) + "/cancel", Map.of(), bearer), TaskView.class);
+    }
+
+    public Removed remove(String account, String id, String bearer) {
+        return read(call("DELETE", path(account, id), null, bearer), Removed.class);
     }
 
     static String path(String account, String id) {

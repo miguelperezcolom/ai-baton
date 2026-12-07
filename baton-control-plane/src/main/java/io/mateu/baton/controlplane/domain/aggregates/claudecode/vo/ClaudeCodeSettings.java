@@ -30,6 +30,10 @@ import java.util.List;
  * @param plugins             plugins to install from them, as {@code name@marketplace}
  * @param skills              git repositories of skills: every directory in them that holds a
  *                            {@code SKILL.md} becomes one of the account's personal skills
+ * @param effort              {@code --effort} ({@code low}, {@code medium}, {@code high}, {@code xhigh},
+ *                            {@code max}); null for the CLI's default. A task may ask for another.
+ * @param maxConcurrentTasks  how many background tasks run at once, each in a git worktree of its
+ *                            own; the rest wait in order. At least 1; 0 means the default, 2.
  */
 public record ClaudeCodeSettings(List<String> repositories, String model,
                                  ClaudeCodePermissionMode permissionMode,
@@ -37,10 +41,25 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                                  Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
                                  boolean allowServiceCallers, int taskTimeoutMinutes, String notifyEmail,
                                  String notifyUrl, boolean remoteControl, List<String> pluginMarketplaces,
-                                 List<String> plugins, List<String> skills) {
+                                 List<String> plugins, List<String> skills, String effort,
+                                 int maxConcurrentTasks) {
 
     public static final int DEFAULT_TIMEOUT_MINUTES = 30;
     public static final int DEFAULT_TASK_TIMEOUT_MINUTES = 240;
+    public static final int DEFAULT_MAX_CONCURRENT_TASKS = 2;
+    public static final int MAX_CONCURRENT_TASKS = 10;
+    public static final List<String> EFFORTS = List.of("low", "medium", "high", "xhigh", "max");
+
+    /** Without effort and task concurrency: none, and the default. */
+    public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
+                              List<String> allowedTools, List<String> disallowedTools, Integer maxTurns,
+                              int timeoutMinutes, String appendSystemPrompt, boolean allowServiceCallers,
+                              int taskTimeoutMinutes, String notifyEmail, String notifyUrl, boolean remoteControl,
+                              List<String> pluginMarketplaces, List<String> plugins, List<String> skills) {
+        this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
+                appendSystemPrompt, allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
+                pluginMarketplaces, plugins, skills, null, 0);
+    }
 
     /** Without Remote Control, plugins and skills. */
     public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
@@ -115,6 +134,20 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
         skills = clean(skills);
         for (var repository : skills) {
             requireGitUrl(repository);
+        }
+        effort = blankToNull(effort);
+        if (effort != null) {
+            effort = effort.toLowerCase(java.util.Locale.ROOT);
+            if (!EFFORTS.contains(effort)) {
+                throw new IllegalArgumentException("Effort must be one of " + String.join(", ", EFFORTS)
+                        + ", or empty for Claude Code's default");
+            }
+        }
+        if (maxConcurrentTasks <= 0) {
+            maxConcurrentTasks = DEFAULT_MAX_CONCURRENT_TASKS;
+        }
+        if (maxConcurrentTasks > MAX_CONCURRENT_TASKS) {
+            throw new IllegalArgumentException("At most " + MAX_CONCURRENT_TASKS + " background tasks can run at once");
         }
     }
 
