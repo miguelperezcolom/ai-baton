@@ -78,4 +78,19 @@ class ClaudeCodeSettingsJsonTest {
         assertThat(ClaudeCodeAccountDBRepository.readSettings(
                 new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(ok), "x")).isEqualTo(ok);
     }
+
+    @Test
+    void the_webhook_events_are_validated_and_kept() throws Exception {
+        assertThatThrownBy(() -> new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(),
+                List.of(), null, 30, null, false, 60, null, "https://hook.example.com", false, List.of(), List.of(),
+                List.of(), null, 0, List.of("DONE", "EXPLODED"))).hasMessageContaining("not a task event");
+        var chatty = new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(),
+                List.of(), null, 30, null, false, 60, null, "https://hook.example.com", false, List.of(), List.of(),
+                List.of(), null, 0, List.of(" progress ", "DONE", ""));
+        assertThat(chatty.notifyEvents()).containsExactly("PROGRESS", "DONE");
+        assertThat(ClaudeCodeAccountDBRepository.readSettings(
+                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(chatty), "x")).isEqualTo(chatty);
+        // Saved before notifyEvents: what the webhook was always told.
+        assertThat(ClaudeCodeAccountDBRepository.readSettings("{\"timeoutMinutes\":30}", "x").notifyEvents()).isEmpty();
+    }
 }

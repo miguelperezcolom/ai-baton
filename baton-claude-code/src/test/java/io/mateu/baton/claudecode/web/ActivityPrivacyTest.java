@@ -15,6 +15,8 @@ import io.mateu.baton.claudecode.account.AccountClient;
 import io.mateu.baton.claudecode.run.FakeClaude;
 import io.mateu.baton.claudecode.run.TurnRunner;
 import io.mateu.baton.claudecode.task.Task;
+import io.mateu.baton.claudecode.task.TaskEventStream;
+import io.mateu.baton.claudecode.task.TaskEvents;
 import io.mateu.baton.claudecode.task.TaskNotifier;
 import io.mateu.baton.claudecode.task.TaskQueue;
 import io.mateu.baton.claudecode.task.TaskStore;
@@ -38,6 +40,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -55,6 +58,8 @@ class ActivityPrivacyTest {
 
     MockMvc mvc;
     TaskStore store;
+    TaskQueue queue;
+    TaskEventStream stream;
     final Map<String, Account> accounts = Map.of(
             "anas", FakeClaude.account("anas", "ana"),
             "bobs", FakeClaude.account("bobs", "bob"));
@@ -75,15 +80,16 @@ class ActivityPrivacyTest {
         };
         var runner = new TurnRunner(FakeClaude.answering(tmp).toString(), tmp.resolve("ws").toString(), 4, 2);
         store = new TaskStore(tmp.resolve("ws").toString());
-        var queue = new TaskQueue(store, runner, client, new TaskNotifier(null, "", "x@y"),
+        stream = new TaskEventStream();
+        queue = new TaskQueue(store, runner, client, new TaskNotifier(null, "", "x@y"),
                 new UsageClient("http://cp.invalid", new ServiceToken("t")) {
                     @Override
                     public void report(Task task) {
                     }
-                }, 5, Duration.ofMillis(100));
+                }, new TaskEvents(List.of(stream)), 5, Duration.ofMillis(100), Duration.ofMinutes(2));
         var turns = new TurnController(client, runner, verifier, "service-account-", ADMIN);
         mvc = MockMvcBuilders.standaloneSetup(turns, new TaskController(turns, queue),
-                new ActivityController(turns, queue)).build();
+                new ActivityController(turns, queue, stream)).build();
         var now = Instant.now();
         // Paused, so nothing runs while the test looks: ana's, bob's, and one from before tasks had owners.
         store.save(paused("a1", "anas", "ana", now.minusSeconds(30)));
@@ -95,6 +101,51 @@ class ActivityPrivacyTest {
         return new Task(id, account, "task-" + id, "job " + id, "job " + id, null, Task.State.PAUSED, at, at, null,
                 "Paused", List.of(), null, null, null, new Task.Origin(null, null, null, null, null, null, null),
                 owner, null, null, null, false, null, null, 1, null, null);
+    }
+
+    @Test
+    void the_live_stream_carries_only_the_callers_own_task_events_and_everyones_only_for_administrators()
+            throws Exception {
+        mvc.perform(get("/activity/events")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/activity/events?all=true").header("Authorization", token("bob", "sub-bob", "baton-admin")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/activity/version?all=true").header("Authorization", token("bob", "sub-bob")))
+                .andExpect(status().isForbidden());
+
+        var ana = mvc.perform(get("/activity/events").header("Authorization", token("ana", "sub-ana")))
+                .andExpect(request().asyncStarted()).andReturn();
+        var root = mvc.perform(get("/activity/events?all=true").header("Authorization", token("root", "sub-root", ADMIN)))
+                .andExpect(request().asyncStarted()).andReturn();
+        var before = body(get("/activity/version").header("Authorization", token("ana", "sub-ana")));
+
+        queue.cancel("bobs", "b1", new TaskQueue.Actor("bob", false));
+        // Bob's task changed: nothing new for ana.
+        waitFor(() -> contentOf(root).contains("\"taskId\":\"b1\""));
+        assertThat(body(get("/activity/version").header("Authorization", token("ana", "sub-ana")))).isEqualTo(before);
+        queue.cancel("anas", "a1", new TaskQueue.Actor("ana", false));
+
+        waitFor(() -> contentOf(ana).contains("\"taskId\":\"a1\""));
+        assertThat(contentOf(ana)).contains("event:CANCELLED").doesNotContain("\"taskId\":\"b1\"");
+        waitFor(() -> contentOf(root).contains("\"taskId\":\"a1\""));
+        waitFor(() -> !body(get("/activity/version").header("Authorization", token("ana", "sub-ana"))).equals(before));
+    }
+
+    static String contentOf(org.springframework.test.web.servlet.MvcResult result) {
+        try {
+            return result.getResponse().getContentAsString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    static void waitFor(java.util.concurrent.Callable<Boolean> condition) throws Exception {
+        var deadline = Instant.now().plusSeconds(5);
+        while (!condition.call()) {
+            if (Instant.now().isAfter(deadline)) {
+                throw new AssertionError("Never happened");
+            }
+            Thread.sleep(50);
+        }
     }
 
     @Test

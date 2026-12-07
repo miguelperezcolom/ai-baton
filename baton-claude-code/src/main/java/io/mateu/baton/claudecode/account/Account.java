@@ -14,10 +14,33 @@ public record Account(String id, String name, String owner, List<String> reposit
                       boolean allowServiceCallers, String token, String githubToken,
                       int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
                       boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
-                      List<String> skills, String effort, int maxConcurrentTasks) {
+                      List<String> skills, String effort, int maxConcurrentTasks, List<String> notifyEvents) {
 
     /** How many of an account's background tasks run at once when it does not say. */
     public static final int DEFAULT_MAX_CONCURRENT_TASKS = 2;
+
+    /** Before {@code notifyEvents}: the webhook is told what it always was. */
+    public Account(String id, String name, String owner, List<String> repositories, String model,
+                   String permissionMode, List<String> allowedTools, List<String> disallowedTools,
+                   Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
+                   boolean allowServiceCallers, String token, String githubToken,
+                   int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
+                   boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
+                   List<String> skills, String effort, int maxConcurrentTasks) {
+        this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
+                timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, taskTimeoutMinutes,
+                notifyEmail, notifyUrl, remoteControl, pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks,
+                null);
+    }
+
+    /**
+     * Whether the account's webhook is told about events of this type: those it lists, or, when it
+     * lists none, the ones it was always told (a task ended, or needs its owner).
+     */
+    public boolean notifies(String type) {
+        return notifyEvents.isEmpty() ? java.util.Set.of("DONE", "NEEDS_INPUT", "FAILED", "CANCELLED").contains(type)
+                : notifyEvents.contains(type);
+    }
 
     /** Without per-account effort and task concurrency: their defaults. */
     public Account(String id, String name, String owner, List<String> repositories, String model,
@@ -59,6 +82,7 @@ public record Account(String id, String name, String owner, List<String> reposit
         pluginMarketplaces = pluginMarketplaces == null ? List.of() : List.copyOf(pluginMarketplaces);
         plugins = plugins == null ? List.of() : List.copyOf(plugins);
         skills = skills == null ? List.of() : List.copyOf(skills);
+        notifyEvents = notifyEvents == null ? List.of() : List.copyOf(notifyEvents);
         if (timeoutMinutes <= 0) {
             timeoutMinutes = 30;
         }

@@ -11,7 +11,8 @@ Open **Activity** in the console. At the top, one row per task with a progress b
 step it is on and how long it has been going; the ones that **need you** come first, highlighted.
 Below, the chosen task's details: its model, effort and branch, its current tool and the last
 ones, its result or its question, what it cost, its history, and the buttons **Pause**,
-**Resume**, **Answer**, **Cancel** and **Remove**. The page reads again every five seconds by itself.
+**Resume**, **Answer**, **Cancel** and **Remove**. The page keeps itself up to date (see
+[Live activity](#live-activity)).
 
 The same is in the chat with a Claude Code agent: `/tasks`, `/pause <id>`, `/resume <id>
 [instruction]`, `/answer <id> <answer>`, `/cancel <id>` and `/remove <id>`.
@@ -79,6 +80,73 @@ interrupted), and its work tree; cancel a running or paused one first. What it l
 committed to its branch, and the branch is kept while it holds commits found on no other branch:
 the message says which. It is the owner's alone.
 
+## Live activity
+
+Everything that happens to a task is an **event**, published by `baton-claude-code` from the one
+place a task changes:
+
+| Event | When | Also carries |
+|---|---|---|
+| `QUEUED` | Asked for | |
+| `STARTED` | A run begins | |
+| `PROGRESS` | Its plan or its step changed while it runs | `done`, `total`, `step`, `steps` |
+| `NEEDS_INPUT` | It ended asking you something | `question` |
+| `PAUSED`, `RESUMED` | Set aside; queued again (resumed or answered) | |
+| `DONE`, `FAILED`, `CANCELLED`, `INTERRUPTED` | It ended | `result` (the first 500 characters) |
+
+Every event has `eventId` (unique), `seq` (increasing, the order they happened in), `type`,
+`taskId`, `account`, `owner`, `state` (after it), `progress`, `at`, `title`, `seconds` and
+`costUsd`. Never a token or a prompt.
+
+Where they go:
+
+- **The live stream.** `GET /api/activity/events` on the control plane (`?all=true` for everyone's)
+  is a stream of server-sent events, named by type, with the event as JSON in `data` and its
+  `seq` as `id`. It is the console's token that opens it (the `Authorization` header, or the
+  console's cookie, which is what a browser's `EventSource` sends), and `baton-claude-code` decides
+  with that token what it carries, by the same rule as the page: your own accounts' tasks;
+  everyone's only with `baton-activity-admin` (403 otherwise). `baton-claude-code` itself is never
+  exposed: the control plane copies the stream through. A proxy in front must not buffer it: the
+  compose Caddyfile has `flush_interval -1`; with nginx, `proxy_buffering off` (the control plane
+  also sends `X-Accel-Buffering: no`).
+- **The Activity page.** Mateu has no clean way for the server to push new field values into an
+  open page, so the page still asks every five seconds, but only "anything new?": a number that
+  moves when, and only when, something you see changed (`GET /activity/version`). It reads the
+  tasks again when it moved, and once every thirty seconds anyway, for the clocks.
+- **The account's webhook**, for the types in its `notifyEvents` (by default `DONE`, `NEEDS_INPUT`,
+  `FAILED` and `CANCELLED`: what it was always told). The body is the same JSON as before, plus
+  `type`. See [Claude Code accounts](/catalogues/claude-code-accounts/#background-tasks).
+- **Kafka**, when it is on (below).
+
+### Task events in Kafka
+
+Off by default. Set `BATON_TASK_EVENTS_KAFKA_BOOTSTRAP` on `baton-claude-code` to your brokers
+(`BATON_TASK_EVENTS_KAFKA_TOPIC` to change the topic, `baton.task-events` by default) and each event
+is one record, keyed by the task's id (so one task's events stay in order in one partition), with
+the event as JSON:
+
+```json
+{"eventId":"5f0c…","seq":42,"type":"NEEDS_INPUT","taskId":"a1b2c3d4","account":"ana-claude",
+ "owner":"ana","state":"DONE","progress":"Needs you","at":"2026-12-07T10:15:02Z",
+ "title":"Fix the failing build","done":2,"total":3,"step":"Check","steps":["Read the code",
+ "Fix the test","Check"],"question":"Shall I also bump the version?","result":"Shall I also bump the version?",
+ "costUsd":0.41,"seconds":184}
+```
+
+An [EventConductor](/guides/eventconductor/) flow (or anything else that reads Kafka) can react to
+them: page someone on `NEEDS_INPUT`, open an issue on `FAILED`, post the result of a `DONE` to a
+channel. With the compose stack and its EventConductor overlay, whose Redpanda speaks Kafka:
+
+```bash
+cd deploy/compose
+BATON_TASK_EVENTS_KAFKA_BOOTSTRAP=redpanda:9092 docker compose -f compose.yaml \
+  -f compose.eventconductor.yaml --profile claude-code up -d
+docker compose -f compose.yaml -f compose.eventconductor.yaml exec redpanda \
+  rpk topic consume baton.task-events --format '%k %v\n'
+```
+
+Sending is best effort: a record that cannot be sent is logged, and the task never waits for Kafka.
+
 ## Whose tasks you see
 
 You see and control the tasks of the Claude Code accounts you own, whoever asked for them (an agent
@@ -98,5 +166,7 @@ can be tried; give it to nobody else unless they do support.
 ## What it does not do yet
 
 - Agents other than Claude Code tasks (chat turns, flows, workflow executions) are not shown here.
+- The live stream does not replay what happened while you were not connected (`Last-Event-ID` is
+  ignored): read `GET /activity` when you connect, then follow the stream.
 - A paused task's partial run reports no usage: Claude Code reports usage when a run ends, and a
   stopped run does not end.

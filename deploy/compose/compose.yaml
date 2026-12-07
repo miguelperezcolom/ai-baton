@@ -158,6 +158,8 @@ services:
       BATON_SMTP_USERNAME: ${BATON_SMTP_USERNAME:-}
       BATON_SMTP_PASSWORD: ${BATON_SMTP_PASSWORD:-}
       BATON_MAIL_FROM: ${BATON_MAIL_FROM:-baton@localhost}
+      # Optional: task events to Kafka (with compose.eventconductor.yaml: redpanda:9092). Off while empty.
+      BATON_TASK_EVENTS_KAFKA_BOOTSTRAP: ${BATON_TASK_EVENTS_KAFKA_BOOTSTRAP:-}
     volumes:
       - claude-code:/workspaces
 

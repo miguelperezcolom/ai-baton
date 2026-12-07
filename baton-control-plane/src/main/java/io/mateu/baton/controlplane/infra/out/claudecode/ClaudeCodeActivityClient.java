@@ -59,8 +59,20 @@ public class ClaudeCodeActivityClient {
 
     /** baton-claude-code refused (409 a move that does not fit the task's state, 403 not theirs…). */
     public static class RefusedException extends RuntimeException {
+        private final int status;
+
         public RefusedException(String message) {
+            this(message, 0);
+        }
+
+        public RefusedException(String message, int status) {
             super(message);
+            this.status = status;
+        }
+
+        /** baton-claude-code's HTTP status; 0 when it could not be asked (unreachable, no token). */
+        public int status() {
+            return status;
         }
     }
 
@@ -93,6 +105,58 @@ public class ClaudeCodeActivityClient {
 
     public Activity activity(boolean all, String bearer) {
         return read(call("GET", "/activity" + (all ? "?all=true" : ""), null, bearer), Activity.class);
+    }
+
+    /** "Anything new?": changes when, and only when, something the person sees changed. */
+    public long version(boolean all, String bearer) {
+        return read(call("GET", "/activity/version" + (all ? "?all=true" : ""), null, bearer), Version.class).version();
+    }
+
+    public record Version(long version) {
+    }
+
+    /**
+     * The live Activity, as baton-claude-code streams it ({@code text/event-stream}), with the
+     * person's own token: the caller copies it through as it comes.
+     */
+    public java.io.InputStream events(boolean all, String bearer) {
+        if (bearer == null || bearer.isBlank()) {
+            throw new RefusedException("Sign in again: the console has no token to show your activity with.", 401);
+        }
+        try {
+            var response = streams.send(HttpRequest.newBuilder(URI.create(baseUrl + "/activity/events"
+                            + (all ? "?all=true" : ""))).header("Accept", "text/event-stream")
+                    .header("Authorization", bearer).GET().build());
+            if (response.statusCode() / 100 != 2) {
+                try (var body = response.body()) {
+                    throw new RefusedException(problem(response.statusCode(),
+                            new String(body.readAllBytes(), StandardCharsets.UTF_8)), response.statusCode());
+                }
+            }
+            return response.body();
+        } catch (RefusedException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RefusedException("Interrupted.");
+        } catch (Exception e) {
+            throw new RefusedException("baton-claude-code cannot be reached (" + baseUrl + "): "
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+        }
+    }
+
+    /** How a stream is opened: an exchange that answers the body as it comes. */
+    @FunctionalInterface
+    public interface StreamExchange {
+        HttpResponse<java.io.InputStream> send(HttpRequest request) throws Exception;
+    }
+
+    private StreamExchange streams = request -> HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER).build()
+            .send(request, HttpResponse.BodyHandlers.ofInputStream());
+
+    public void streams(StreamExchange streams) {
+        this.streams = streams;
     }
 
     public TaskView task(String account, String id, String bearer) {

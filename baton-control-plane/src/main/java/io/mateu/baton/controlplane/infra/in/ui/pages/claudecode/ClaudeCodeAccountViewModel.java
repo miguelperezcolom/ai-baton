@@ -159,6 +159,12 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     @Help("Told by a POST when a task ends: a Slack incoming webhook, an ntfy topic, your own URL.")
     String notifyUrl;
 
+    @Multiline
+    @HiddenInList
+    @Help("What the webhook is told, one per line: QUEUED, STARTED, PROGRESS, NEEDS_INPUT, PAUSED, RESUMED, "
+            + "DONE, FAILED, CANCELLED, INTERRUPTED. Empty: DONE, NEEDS_INPUT, FAILED and CANCELLED.")
+    String notifyEvents;
+
     @Section("Remote Control, plugins and skills")
     @HiddenInList
     @Help("Keep a Remote Control session open, to watch and steer this Claude Code from claude.ai/code "
@@ -241,6 +247,7 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         taskTimeoutMinutes = s.taskTimeoutMinutes();
         notifyEmail = s.notifyEmail();
         notifyUrl = s.notifyUrl();
+        notifyEvents = String.join("\n", s.notifyEvents());
         remoteControl = s.remoteControl();
         pluginMarketplaces = String.join("\n", s.pluginMarketplaces());
         plugins = String.join("\n", s.plugins());
@@ -272,7 +279,8 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         return new ClaudeCodeSettings(lines(repositories), model, permissionMode, lines(allowedTools),
                 lines(disallowedTools), maxTurns, timeoutMinutes, appendSystemPrompt,
                 allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
-                lines(pluginMarketplaces), lines(plugins), lines(skills), effort, maxConcurrentTasks);
+                lines(pluginMarketplaces), lines(plugins), lines(skills), effort, maxConcurrentTasks,
+                lines(notifyEvents));
     }
 
     static List<String> lines(String text) {

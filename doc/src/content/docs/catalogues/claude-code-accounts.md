@@ -35,6 +35,7 @@ to keep within a personal subscription's terms.
 | `maxConcurrentTasks` | How many background tasks run at once, each in a [work tree of its own](#parallel-tasks). Default 2, from 1 to 10. |
 | `notifyEmail` | Optional. Emailed when a background task ends. Needs the service's mail settings (`BATON_SMTP_HOST`). |
 | `notifyUrl` | Optional. A webhook POSTed to when a background task ends: a Slack incoming webhook, an ntfy topic, your own. |
+| `notifyEvents` | Optional. The [task events](/guides/agent-activity/#live-activity) the webhook is told: `QUEUED`, `STARTED`, `PROGRESS`, `NEEDS_INPUT`, `PAUSED`, `RESUMED`, `DONE`, `FAILED`, `CANCELLED`, `INTERRUPTED`. Empty: `DONE`, `NEEDS_INPUT`, `FAILED` and `CANCELLED`, as before. |
 | `remoteControl` | Off by default. When on, the owner may open [Remote Control](#remote-control) on the account's workspace. |
 | `pluginMarketplaces` | [Plugin](#plugins-and-skills) marketplaces to add: `owner/repo` on GitHub (optionally `#ref`) or a git URL. |
 | `plugins` | Plugins to install, as `name@marketplace`, with the marketplace's own name (`claude plugin marketplace list` shows it; `anthropics/claude-code` is `claude-code-plugins`). One taken off the list is uninstalled. |
@@ -111,8 +112,10 @@ In the chat with a Claude Code agent:
   the account's. Anything else is refused before the task is queued. Temperature is not a
   Claude Code setting, so there is none.
 - When a task ends, or ends needing you, the account's `notifyEmail` and `notifyUrl` are told. The
-  webhook body is JSON with `text` (what Slack shows), `id`, `state`, `title`, `seconds`, `result`,
-  `needsInput` and, when it asks, `question`, each up to 3,000 characters.
+  webhook body is JSON with `text` (what Slack shows), `type` (the event), `id`, `state`, `title`,
+  `seconds`, `result`, `needsInput` and, when it asks, `question`, each up to 3,000 characters.
+  With `notifyEvents` the webhook can be told other events too (`STARTED`, `PROGRESS`…, which also
+  carry `done`, `total`, `step` and `steps`), or fewer; the email is always about a task ending.
 - A task reports its progress: it is given two tools of its own, `report_progress` and
   `needs_input`, and a paragraph of system prompt saying when to use them. See
   [Agent activity](/guides/agent-activity/).

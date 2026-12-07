@@ -28,6 +28,7 @@ operations endpoints. See [EventConductor](/guides/eventconductor/).
 |---|---|---|
 | `/` and the console pages | Users with `baton-admin` | The Mateu console. |
 | `GET /api/workflow-agents` | Users with `baton-admin` (the flow editor) | The agents an `AGENT` step may call. Accepts the console's cookie, for `GET` only. |
+| `GET /api/activity/events`, `?all=true` | Users with `baton-admin`; what they see is decided by `baton-claude-code` with their token | The [live Activity](/guides/agent-activity/#live-activity): `baton-claude-code`'s task event stream copied through (`text/event-stream`). Accepts the console's cookie, so a browser `EventSource` can open it. Its refusals (401, 403) are passed on; 502 when `baton-claude-code` cannot be reached. |
 | `POST /webhooks/github` | GitHub (HMAC `X-Hub-Signature-256`) | Triggers a GitOps sync. See [GitOps](/guides/gitops/#the-baton-gitops-webhook). |
 | `POST /internal/agents/resolve` | Agent runtime (service token) | Picks and resolves the agent for a request: routes, budgets, guardrails. |
 | `GET /internal/agents/default`, `GET /internal/agents/{id}/config`, `POST /internal/agents/{id}/resolve` | Agent runtime | One agent's configuration. |
@@ -60,6 +61,8 @@ only the account's owner is let through.
 | `POST /accounts/{id}/tasks/{task}/answer` | Body `{"message"}`. Answers the question a task ended with (`needsInput`); it is queued again to continue its conversation. 409 when it is not waiting for an answer. Owner only. |
 | `DELETE /accounts/{id}/tasks/{task}` | Removes a task that has ended, and its work tree: `{"id","branch","kept":[…]}`, `kept` listing branches (or worktrees) left because they hold work found nowhere else. 409 when it has not ended. Owner only. |
 | `GET /activity`, `GET /activity?all=true` | [Agent activity](/guides/agent-activity/): `{"user","admin","all","tasks":[…]}`, the caller's tasks across the accounts they own; with `all=true`, everyone's, for activity administrators only (403 otherwise). |
+| `GET /activity/events`, `?all=true` | The caller's [task events](/guides/agent-activity/#live-activity) as server-sent events (event name = type, `data` = the event JSON, `id` = its `seq`), from when they connect; same rule as `GET /activity`, checked when it connects and applied to every event. A comment every 20 seconds keeps it open. |
+| `GET /activity/version`, `?all=true` | `{"version"}`: the `seq` of the last event the caller would have seen; it moves when, and only when, something they see changed. Same rule. |
 | `POST /task-tools/{key}/mcp` | The MCP server of a running task's own tools (`report_progress`, `needs_input`). The key is the run's own and dies with it; 404 otherwise. Called by Claude Code, never by people. |
 | `POST /accounts/{id}/login` | Starts the claude.ai sign-in for [Remote Control](/catalogues/claude-code-accounts/#remote-control): `{"url"}` to open. With body `{"code"}`, finishes it. Owner only: 403 for a service even when the account allows services. |
 | `POST /accounts/{id}/logout` | Signs out and stops Remote Control. |
