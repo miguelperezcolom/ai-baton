@@ -35,7 +35,22 @@ class ClaudeCodeTasksTest {
                 answer = "{\"id\":\"ab12cd34\",\"state\":\"QUEUED\",\"title\":\"Fix the build\",\"ahead\":1}";
             } else if (path.endsWith("/tasks")) {
                 answer = "[{\"id\":\"ab12cd34\",\"state\":\"RUNNING\",\"title\":\"Fix the build\",\"seconds\":125,"
-                        + "\"progress\":\"Running mvn test\"},{\"id\":\"00ff00ff\",\"state\":\"DONE\",\"title\":\"Old\",\"seconds\":4000}]";
+                        + "\"progress\":\"Running mvn test\"},{\"id\":\"cc00cc00\",\"state\":\"RUNNING\",\"title\":\"Plan\","
+                        + "\"seconds\":5,\"done\":2,\"total\":4,\"step\":\"Fixing the test\",\"progress\":\"Running mvn test\"},"
+                        + "{\"id\":\"q1\",\"state\":\"DONE\",\"title\":\"Bump\",\"seconds\":5,\"needsInput\":true},{\"id\":\"00ff00ff\",\"state\":\"DONE\",\"title\":\"Old\",\"seconds\":4000}]";
+            } else if (path.endsWith("/ab12cd34/pause")) {
+                status = 202;
+                answer = "{\"id\":\"ab12cd34\",\"state\":\"RUNNING\"}";
+            } else if (path.endsWith("/ab12cd34/resume") || path.endsWith("/ab12cd34/answer")) {
+                status = 202;
+                answer = "{\"id\":\"ab12cd34\",\"state\":\"QUEUED\",\"ahead\":0}";
+            } else if (path.endsWith("/00ff00ff/pause")) {
+                status = 409;
+                answer = "{\"error\":\"Task 00ff00ff has ended (done): there is nothing to pause.\"}";
+            } else if (path.endsWith("/q1")) {
+                answer = "{\"id\":\"q1\",\"state\":\"DONE\",\"title\":\"Bump\",\"seconds\":5,\"toolsUsed\":1,"
+                        + "\"done\":3,\"total\":3,\"step\":\"Done\",\"needsInput\":true,"
+                        + "\"question\":\"Which version?\",\"result\":\"Which version?\"}";
             } else if (path.endsWith("/cancel")) {
                 status = 202;
                 answer = "{\"id\":\"ab12cd34\",\"state\":\"RUNNING\"}";
@@ -102,7 +117,9 @@ class ClaudeCodeTasksTest {
     void tasks_lists_them_and_shows_one() {
         var tasks = new ClaudeCodeTasks();
         var list = tasks.handle(config, "Bearer ana", "/tasks").orElseThrow();
-        assertTrue(list.contains("| `ab12cd34` | ▶ running | 2 min | Fix the build — _Running mvn test_ |"), list);
+        assertTrue(list.contains("| `ab12cd34` | ▶ running … | 2 min | Fix the build — _Running mvn test_ |"), list);
+        assertTrue(list.contains("| `cc00cc00` | ▶ running ▰▰▰▰▱▱▱▱ 2/4 | 5 s | Plan — _Fixing the test_ |"), list);
+        assertTrue(list.contains("| `q1` | ❓ needs you | 5 s | Bump |"), list);
         assertTrue(list.contains("| `00ff00ff` | ✅ done | 1 h 6 min | Old |"), list);
 
         var one = tasks.handle(config, "Bearer ana", "/tasks 00ff00ff").orElseThrow();
@@ -111,6 +128,35 @@ class ClaudeCodeTasksTest {
 
         assertEquals("No task nope.", tasks.handle(config, "Bearer ana", "/tasks nope").orElseThrow());
         assertEquals("Stopping task `ab12cd34`…", tasks.handle(config, "Bearer ana", "/cancel ab12cd34").orElseThrow());
+    }
+
+    @Test
+    void pause_resume_and_answer_a_task() {
+        var tasks = new ClaudeCodeTasks();
+        assertTrue(tasks.handle(config, "Bearer ana", "/pause ab12cd34").orElseThrow()
+                .startsWith("Pausing task `ab12cd34` at its next safe point"));
+        assertEquals("Task 00ff00ff has ended (done): there is nothing to pause.",
+                tasks.handle(config, "Bearer ana", "/pause 00ff00ff").orElseThrow());
+        assertEquals("Task `ab12cd34` resumed: it starts now, in the same conversation, where it left off.",
+                tasks.handle(config, "Bearer ana", "/resume ab12cd34").orElseThrow());
+        assertEquals("Task `ab12cd34` resumed: it starts now, in the same conversation, with your instruction.",
+                tasks.handle(config, "Bearer ana", "/resume ab12cd34 only the api module").orElseThrow());
+        assertEquals("Answer sent. Task `ab12cd34` carries on: it starts now.",
+                tasks.handle(config, "Bearer ana", "/answer ab12cd34 1.2.0, please").orElseThrow());
+        assertEquals("Say the answer: `/answer ab12cd34 yes, go ahead`.",
+                tasks.handle(config, "Bearer ana", "/answer ab12cd34").orElseThrow());
+        assertTrue(seen.contains("POST /accounts/anas/tasks/ab12cd34/resume Bearer ana {}"), seen.toString());
+        assertTrue(seen.contains("POST /accounts/anas/tasks/ab12cd34/resume Bearer ana {\"message\":\"only the api module\"}"),
+                seen.toString());
+        assertTrue(seen.contains("POST /accounts/anas/tasks/ab12cd34/answer Bearer ana {\"message\":\"1.2.0, please\"}"),
+                seen.toString());
+
+        var asked = tasks.handle(config, "Bearer ana", "/tasks q1").orElseThrow();
+        assertTrue(asked.contains("❓ needs you"), asked);
+        assertTrue(asked.contains("Progress: ▰▰▰▰▰▰▰▰ 3/3 — Done"), asked);
+        assertTrue(asked.endsWith("`/answer q1 <your answer>` and it carries on."), asked);
+        assertEquals("Say which task: `/pause <id>`. `/tasks` lists them.",
+                tasks.handle(config, "Bearer ana", "/pause").orElseThrow());
     }
 
     @Test
@@ -142,6 +188,8 @@ class ClaudeCodeTasksTest {
         var tasks = new ClaudeCodeTasks();
         assertTrue(tasks.handle(config, "Bearer ana", "what is in /tasks folder?").isEmpty());
         assertTrue(tasks.handle(config, "Bearer ana", "/taskforce").isEmpty());
+        assertTrue(tasks.handle(config, "Bearer ana", "/paused").isEmpty());
+        assertTrue(tasks.handle(config, "Bearer ana", "please /answer x y").isEmpty());
         assertTrue(tasks.handle(config, "Bearer ana", "/remote maybe").isEmpty());
         assertTrue(tasks.handle(config, "Bearer ana", "/login a b").isEmpty());
         assertTrue(seen.isEmpty());

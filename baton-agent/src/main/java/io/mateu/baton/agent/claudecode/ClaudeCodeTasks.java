@@ -22,9 +22,13 @@ import java.util.regex.Pattern;
  *
  * <ul>
  *   <li>{@code /task <what to do>}: queues it; it runs whether or not anyone is still connected;</li>
- *   <li>{@code /tasks}: the latest tasks and what each is doing;</li>
- *   <li>{@code /tasks <id>}: one task, with its result;</li>
- *   <li>{@code /cancel <id>}: cancels one waiting, or stops one running.</li>
+ *   <li>{@code /tasks}: the latest tasks, how far along each is and what it is doing;</li>
+ *   <li>{@code /tasks <id>}: one task, with its result or its question;</li>
+ *   <li>{@code /pause <id>}: stops one at its next safe point, keeping its conversation;</li>
+ *   <li>{@code /resume <id> [instruction]}: carries a paused one on (told the instruction, or to
+ *       carry on where it left off);</li>
+ *   <li>{@code /answer <id> <answer>}: answers the question one ended with, and it carries on;</li>
+ *   <li>{@code /cancel <id>}: cancels one waiting or paused, or stops one running.</li>
  * </ul>
  *
  * <p>And for Remote Control (the account's Claude Code, opened from claude.ai/code or the Claude
@@ -46,6 +50,10 @@ public class ClaudeCodeTasks {
     private static final Pattern TASK = Pattern.compile("(?s)^/task\\s+(.+)$");
     private static final Pattern TASKS = Pattern.compile("^/tasks(?:\\s+([A-Za-z0-9-]+))?\\s*$");
     private static final Pattern CANCEL = Pattern.compile("^/cancel\\s+([A-Za-z0-9-]+)\\s*$");
+    private static final Pattern BARE = Pattern.compile("^/(pause|resume|answer|cancel)\\s*$");
+    private static final Pattern PAUSE = Pattern.compile("^/pause\\s+([A-Za-z0-9-]+)\\s*$");
+    private static final Pattern RESUME = Pattern.compile("(?s)^/resume\\s+([A-Za-z0-9-]+)(?:\\s+(.+))?$");
+    private static final Pattern ANSWER = Pattern.compile("(?s)^/answer\\s+([A-Za-z0-9-]+)(?:\\s+(.+))?$");
     private static final Pattern LOGIN = Pattern.compile("^/login(?:\\s+(\\S+))?\\s*$");
     private static final Pattern REMOTE = Pattern.compile("^/remote(?:\\s+(on|off|start|stop))?\\s*$");
     private static final Pattern OTHER = Pattern.compile("^/(logout|extensions)\\s*$");
@@ -58,7 +66,8 @@ public class ClaudeCodeTasks {
     public static boolean isCommand(String message) {
         var m = message == null ? "" : message.strip();
         return TASK.matcher(m).matches() || TASKS.matcher(m).matches() || CANCEL.matcher(m).matches()
-                || m.equals("/task") || LOGIN.matcher(m).matches() || REMOTE.matcher(m).matches()
+                || PAUSE.matcher(m).matches() || RESUME.matcher(m).matches() || ANSWER.matcher(m).matches()
+                || m.equals("/task") || BARE.matcher(m).matches() || LOGIN.matcher(m).matches() || REMOTE.matcher(m).matches()
                 || OTHER.matcher(m).matches();
     }
 
@@ -108,6 +117,10 @@ public class ClaudeCodeTasks {
             if (m.equals("/task")) {
                 return Optional.of("Say what to do: `/task run the tests and fix what fails`.");
             }
+            if (BARE.matcher(m).matches()) {
+                return Optional.of("Say which task: `" + m + " <id>`" + (m.equals("/answer") ? " followed by the answer"
+                        : m.equals("/resume") ? ", and optionally what to do next" : "") + ". `/tasks` lists them.");
+            }
             var tasks = TASKS.matcher(m);
             if (tasks.matches()) {
                 if (tasks.group(1) != null) {
@@ -116,6 +129,10 @@ public class ClaudeCodeTasks {
                 }
                 var node = send("GET", base, authorization, null);
                 return Optional.of(node.problem() != null ? node.problem() : list(node.body()));
+            }
+            var control = control(base, authorization, m);
+            if (control != null) {
+                return Optional.of(control);
             }
             var cancel = CANCEL.matcher(m);
             if (cancel.matches()) {
@@ -126,6 +143,7 @@ public class ClaudeCodeTasks {
                 var state = node.body().path("state").asText();
                 return Optional.of(switch (state) {
                     case "CANCELLED" -> "Task `" + cancel.group(1) + "` cancelled.";
+                    case "PAUSED" -> "Task `" + cancel.group(1) + "` is paused; it is cancelled now.";
                     case "RUNNING" -> "Stopping task `" + cancel.group(1) + "`…";
                     default -> "Task `" + cancel.group(1) + "` had already ended (" + state.toLowerCase() + ").";
                 });
@@ -138,6 +156,49 @@ public class ClaudeCodeTasks {
             return Optional.of("Claude Code could not be reached: " + e.getMessage());
         }
         return Optional.empty();
+    }
+
+    /** {@code /pause}, {@code /resume} and {@code /answer}; null when it is none of them. */
+    private String control(String base, String authorization, String m) throws Exception {
+        var pause = PAUSE.matcher(m);
+        if (pause.matches()) {
+            var id = pause.group(1);
+            var r = send("POST", base + "/" + id + "/pause", authorization, "{}");
+            if (r.problem() != null) {
+                return r.problem();
+            }
+            return "PAUSED".equals(r.body().path("state").asText())
+                    ? "Task `" + id + "` paused before it started. `/resume " + id + "` puts it back in the queue."
+                    : "Pausing task `" + id + "` at its next safe point (when no tool is at work); its conversation "
+                    + "is kept. `/resume " + id + "` carries it on.";
+        }
+        var resume = RESUME.matcher(m);
+        if (resume.matches()) {
+            var id = resume.group(1);
+            var body = new LinkedHashMap<String, Object>();
+            if (resume.group(2) != null && !resume.group(2).isBlank()) {
+                body.put("message", resume.group(2).strip());
+            }
+            var r = send("POST", base + "/" + id + "/resume", authorization, json.writeValueAsString(body));
+            return r.problem() != null ? r.problem() : "Task `" + id + "` resumed: " + queued(r.body())
+                    + ", in the same conversation" + (body.isEmpty() ? ", where it left off." : ", with your instruction.");
+        }
+        var answer = ANSWER.matcher(m);
+        if (answer.matches()) {
+            var id = answer.group(1);
+            if (answer.group(2) == null || answer.group(2).isBlank()) {
+                return "Say the answer: `/answer " + id + " yes, go ahead`.";
+            }
+            var r = send("POST", base + "/" + id + "/answer", authorization,
+                    json.writeValueAsString(java.util.Map.of("message", answer.group(2).strip())));
+            return r.problem() != null ? r.problem() : "Answer sent. Task `" + id + "` carries on: " + queued(r.body()) + ".";
+        }
+        return null;
+    }
+
+    private static String queued(JsonNode t) {
+        int ahead = t.path("ahead").asInt(0);
+        return ahead == 0 ? "it starts now" : ahead + (ahead == 1 ? " task is" : " tasks are") + " ahead of it";
     }
 
     /** The Remote Control, sign-in and extension commands; null when it is none of them. */
@@ -256,8 +317,11 @@ public class ClaudeCodeTasks {
                 break;
             }
             var what = t.path("title").asText();
-            if ("RUNNING".equals(t.path("state").asText()) && t.hasNonNull("progress")) {
-                what += " — _" + t.path("progress").asText() + "_";
+            if ("RUNNING".equals(t.path("state").asText())) {
+                var now = t.hasNonNull("step") ? t.path("step").asText() : t.path("progress").asText(null);
+                if (now != null && !now.isBlank()) {
+                    what += " — _" + now + "_";
+                }
             }
             out.append("| `").append(t.path("id").asText()).append("` | ").append(state(t)).append(" | ")
                     .append(duration(t.path("seconds").asLong())).append(" | ")
@@ -266,7 +330,8 @@ public class ClaudeCodeTasks {
         if (tasks.size() > LISTED) {
             out.append("\n…and ").append(tasks.size() - LISTED).append(" older.");
         }
-        return out.append("\n`/tasks <id>` shows one with its result.").toString();
+        return out.append("\n`/tasks <id>` shows one with its result; `/pause`, `/resume`, `/answer` and `/cancel <id>` "
+                + "act on it.").toString();
     }
 
     static String detail(JsonNode t) {
@@ -274,7 +339,10 @@ public class ClaudeCodeTasks {
                 .append(t.path("title").asText()).append("\n\n")
                 .append(state(t)).append(" · ").append(duration(t.path("seconds").asLong()))
                 .append(" · ").append(t.path("toolsUsed").asInt()).append(" tool uses");
-        if ("RUNNING".equals(t.path("state").asText())) {
+        if (t.hasNonNull("total")) {
+            out.append("\n\nProgress: ").append(bar(t)).append(t.hasNonNull("step") ? " — " + t.path("step").asText() : "");
+        }
+        if ("RUNNING".equals(t.path("state").asText()) || "PAUSED".equals(t.path("state").asText())) {
             if (t.hasNonNull("progress")) {
                 out.append("\n\nNow: _").append(t.path("progress").asText()).append("_");
             }
@@ -287,13 +355,34 @@ public class ClaudeCodeTasks {
         if (t.hasNonNull("result") && !t.path("result").asText().isBlank()) {
             out.append("\n\n").append(t.path("result").asText());
         }
+        var id = t.path("id").asText();
+        if (t.path("needsInput").asBoolean(false)) {
+            out.append("\n\n❓ It needs you: `/answer ").append(id).append(" <your answer>` and it carries on.");
+        } else if ("PAUSED".equals(t.path("state").asText()) || "INTERRUPTED".equals(t.path("state").asText())) {
+            out.append("\n\n`/resume ").append(id).append(" [instruction]` carries it on.");
+        }
         return out.toString();
     }
 
+    /** "▰▰▰▱▱▱▱▱ 3/8", or "…" while running without a plan. */
+    static String bar(JsonNode t) {
+        if (!t.hasNonNull("total") || t.path("total").asInt() < 1) {
+            return "RUNNING".equals(t.path("state").asText()) ? "…" : "";
+        }
+        int total = t.path("total").asInt();
+        int done = Math.max(0, Math.min(total, t.path("done").asInt(0)));
+        int filled = (int) Math.round(8.0 * done / total);
+        return "▰".repeat(filled) + "▱".repeat(8 - filled) + " " + done + "/" + total;
+    }
+
     private static String state(JsonNode t) {
+        if (t.path("needsInput").asBoolean(false)) {
+            return "❓ needs you";
+        }
         return switch (t.path("state").asText()) {
             case "QUEUED" -> "⏳ queued";
-            case "RUNNING" -> "▶ running";
+            case "RUNNING" -> "▶ running " + bar(t);
+            case "PAUSED" -> "⏸ paused" + (t.hasNonNull("total") ? " " + bar(t) : "");
             case "DONE" -> "✅ done";
             case "FAILED" -> "❌ failed";
             case "CANCELLED" -> "⏹ cancelled";
