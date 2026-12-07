@@ -18,6 +18,9 @@ import java.util.Objects;
 @Title("Workflow agent executions")
 @Trigger(type = TriggerType.OnLoad, actionId = "refresh")
 public class WorkflowExecutionsPage implements OptionsSupplier {
+    static final String NO_WORKER = "The workflow worker is not reachable. Workflow agent executions are the AGENT "
+            + "steps EventConductor runs through Baton's durable worker, which runs with the EventConductor integration "
+            + "(BATON_WORKFLOW_WORKER_URL). Without it there is nothing to show here.";
     final WorkflowRuntimeClient runtime;
     @Section("Execution overview") @ReadOnly @Multiline
     String overview;
@@ -47,7 +50,13 @@ public class WorkflowExecutionsPage implements OptionsSupplier {
 
     @Toolbar @Action(idempotent = true)
     public Object refresh(HttpRequest request) {
-        var summaries = runtime.list(bearer(request));
+        List<WorkflowRuntimeClient.Summary> summaries;
+        try {
+            summaries = runtime.list(bearer(request));
+        } catch (WorkflowRuntimeClient.Unavailable e) {
+            overview = NO_WORKER;
+            return new State(this);
+        }
         overview = summaries.isEmpty() ? "No workflow agent executions." : summaries.stream()
                 .map(s -> s.id() + " | " + s.agentId() + " | " + s.state() + " | tokens "
                         + s.inputTokens() + "/" + s.outputTokens() + " | deadline " + s.deadline())
@@ -95,8 +104,14 @@ public class WorkflowExecutionsPage implements OptionsSupplier {
                 .orElseThrow(() -> new IllegalArgumentException("Select an existing workflow execution"));
     }
     @Override public List<Option> options(String fieldName, HttpRequest request) {
-        if ("executionId".equals(fieldName)) return runtime.list(bearer(request)).stream()
-                .map(s -> new Option(s.id(), s.id() + " / " + s.agentId() + " / " + s.state())).toList();
+        if ("executionId".equals(fieldName)) {
+            try {
+                return runtime.list(bearer(request)).stream()
+                        .map(s -> new Option(s.id(), s.id() + " / " + s.agentId() + " / " + s.state())).toList();
+            } catch (WorkflowRuntimeClient.Unavailable e) {
+                return List.of();
+            }
+        }
         if ("toolCallId".equals(fieldName) && executionId != null) {
             var s = selected(request);
             return (s.unknownCalls() == null ? List.<WorkflowRuntimeClient.UnknownCall>of() : s.unknownCalls()).stream()
