@@ -35,6 +35,19 @@ class WorkflowRuntimeClientTest {
         assertFalse(exception.getMessage().contains("sensitive remote payload"));
         assertThrows(IllegalArgumentException.class, () -> client.list(null));
     }
+    @Test void anUnreachableWorkerIsReportedAsUnavailableNotAsABadList() {
+        var down = new WorkflowRuntimeClient("http://runtime.synthetic:8095", request -> {
+            throw new java.net.ConnectException("Connection refused");
+        });
+        assertThrows(WorkflowRuntimeClient.Unavailable.class, () -> down.list("Bearer synthetic-operator"));
+        var refusing = new WorkflowRuntimeClient("http://runtime.synthetic:8095", request -> new WorkflowRuntimeClient.Reply(500, "boom"));
+        var refused = assertThrows(IllegalStateException.class, () -> refusing.list("Bearer synthetic-operator"));
+        assertFalse(refused instanceof WorkflowRuntimeClient.Unavailable);
+        assertTrue(refused.getMessage().contains("HTTP 500"));
+        var garbled = new WorkflowRuntimeClient("http://runtime.synthetic:8095", request -> new WorkflowRuntimeClient.Reply(200, "<html>"));
+        assertEquals("Invalid workflow runtime execution list",
+                assertThrows(IllegalStateException.class, () -> garbled.list("Bearer synthetic-operator")).getMessage());
+    }
     @Test void returnsRemoteDetailsAsEscapableJsonTextAndCancelsSelectedChain() {
         var requests = new ArrayList<HttpRequest>();
         var client = new WorkflowRuntimeClient("http://runtime.synthetic:8095", request -> {
