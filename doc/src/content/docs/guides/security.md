@@ -178,7 +178,8 @@ Runs started from the console record who started them (`flow_run`, and the proce
 
 `deploy/compose/keycloak/realm-baton.json` is a working realm `baton`:
 
-- realm roles `baton-admin`, `baton-user`, `workflow-agent-executor`, `flow-runner`;
+- realm roles `baton-admin`, `baton-user`, `baton-activity-admin`, `workflow-agent-executor`,
+  `flow-runner`;
 - client `baton-console`: public, standard flow, PKCE `S256`, redirect URIs
   `http://localhost:8480/*` and `http://localhost:8110/*`, with audience mappers adding `baton-agent` and
   `baton-api-mcp` to `aud`;
@@ -188,8 +189,37 @@ Runs started from the console record who started them (`flow_run`, and the proce
   secret `dev-eventconductor-flows-secret` (Baton flows);
 - client `workflow-agent-executor`: confidential, service accounts only, secret
   `dev-workflow-agent-executor-secret`, audience mapper `workflow-agent-executor`;
-- user `dev` / `dev` with `baton-admin` and `baton-user`;
+- user `dev` / `dev` with `baton-admin`, `baton-user` and `baton-activity-admin` (so the support
+  view can be tried locally);
 - `sslRequired: none`, access tokens valid for 900 seconds.
+
+## Baton Claude Code authorization
+
+A [Claude Code account](/catalogues/claude-code-accounts/) is one person's subscription and runs a
+shell on the server, so it is guarded more tightly than an agent:
+
+- The control plane resolves an agent that runs on it only for the account's `owner` (the token's
+  `preferred_username` or `sub`). Anyone else, whatever route sent them, is refused.
+- `baton-claude-code` verifies the caller's token itself, like the agent runtime, and checks the
+  owner again. A peer agent forwards the original caller's token, so A2A gets the same check.
+- A Baton service's token (`service-account-…`, e.g. a flow step) is refused unless the account
+  sets `allowServiceCallers`.
+- The image runs as a non-root user, writing only to its `/workspaces` volume. Claude Code's
+  environment holds only `HOME`, `PATH`, the OAuth token and the GitHub token.
+- `/internal/claude-code-accounts` hands out the tokens in the clear, behind the service token,
+  as the other `/internal/**` endpoints. `baton-claude-code` itself is never published: in compose
+  it has no port on the host.
+
+`permissionMode` and the tool lists bound what Claude Code may do without asking; with no one to
+ask, anything else is refused. `BYPASS_PERMISSIONS` removes that bound.
+
+**Agent activity.** A person sees and controls only the background tasks of the accounts they own,
+and `baton-claude-code` enforces it, whatever the console shows. Everyone's tasks need
+`baton-activity-admin` (`BATON_ACTIVITY_ADMIN_ROLE`): a role of its own, because `baton-admin`
+(the console) is held by whoever edits catalogues, and seeing what other people's Claude Code is
+working on is more than that. An activity administrator may pause, resume and cancel anyone's
+task, each recorded in the task's history with their name; asking for a task in someone's name and
+answering their task's question stay the owner's. See [Agent activity](/guides/agent-activity/).
 
 ## Before running Baton in production
 

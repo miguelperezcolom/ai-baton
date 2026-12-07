@@ -86,6 +86,32 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         this.observationRegistry = observationRegistry;
     }
 
+    private io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode;
+
+    /** Set by Spring; null in a test that has no Claude Code agents. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setClaudeCode(io.mateu.baton.agent.claudecode.ClaudeCodeClient claudeCode) {
+        this.claudeCode = claudeCode;
+    }
+
+    private io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    /** Saved conversations and state for A2A contexts; without them, the session store of old. */
+    private io.mateu.baton.agent.conversation.Conversations conversations;
+    private io.mateu.baton.agent.conversation.AgentStates states;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConversations(io.mateu.baton.agent.conversation.Conversations conversations,
+                                 io.mateu.baton.agent.conversation.AgentStates states) {
+        this.conversations = conversations;
+        this.states = states;
+    }
+
+    public void setClaudeCodeTasks(io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks) {
+        this.claudeCodeTasks = claudeCodeTasks;
+    }
+
     @Override
     public String run(AgentConfig config, String text, String contextId, String authorization, A2aHop hop) {
         return run(config, text, List.of(), contextId, authorization, hop);
@@ -107,11 +133,27 @@ public class A2aAgentExecutor implements A2aServer.Executor {
             var guarded = hop.chain().isEmpty() && !hop.noDelegation();
             var message = guarded ? checked(GuardrailRunner.Side.INPUT, observation, config, text, authorization, hop)
                     : text;
+            if (config.claudeCode() != null) {
+                return claudeCode(observation, config, message, sessionId, authorization, guarded, hop);
+            }
             try (var mcp = mcpFactory.createTools(config.mcps(), authorization)) {
                 var peers = peerTools.toolsFor(config, authorization, hop);
                 var tools = new ArrayList<ToolCallback>(List.of(mcp.getCallbacks()));
                 tools.addAll(ragTools.toolsFor(config.rags()));
                 tools.addAll(peers);
+                // A call in a context is a conversation of its caller, with history and state that last.
+                // A guardrail's call (no delegation) and a call without a context are not kept.
+                io.mateu.baton.agent.conversation.Conversation conversation = null;
+                if (conversations != null && contextId != null && !contextId.isBlank() && !hop.noDelegation()) {
+                    conversation = conversations.openContext(contextId, jwtIdentityReader.read(authorization),
+                            config.agentId(), config.agentName(), message).conversation();
+                }
+                var stateDefinition = conversation == null || states == null
+                        ? io.mateu.baton.commons.state.StateDefinition.empty() : config.stateDefinition();
+                if (!stateDefinition.isEmpty()) {
+                    tools.add(new io.mateu.baton.agent.conversation.StateTool(states, conversation, stateDefinition,
+                            io.mateu.baton.agent.ToolProgressListener.NONE, null));
+                }
                 PromptObservations.tagTools(observation, tools.size(), mcp.expectedServers(),
                         mcp.connectedServers());
 
@@ -125,8 +167,18 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                     system.append("\n\n").append(peerContext);
                 }
                 system.append("\n\n").append(A2A_NOTE);
+                system.append("\n\n").append(io.mateu.baton.agent.Today.line());
+                if (!stateDefinition.isEmpty()) {
+                    system.append("\n\n").append(io.mateu.baton.agent.conversation.StateTool.prompt(stateDefinition,
+                            states.snapshot(conversation, stateDefinition)));
+                }
 
-                var history = conversationStore.getHistory(sessionId);
+                var history = conversation != null
+                        ? conversations.history(conversation, config.historyMessages())
+                        : conversationStore.getHistory(sessionId);
+                if (conversation != null) {
+                    conversations.ask(conversation, message);
+                }
                 var toolArray = tools.toArray(new ToolCallback[0]);
                 var turn = media.isEmpty()
                         ? agentTurn.call(config, system.toString(), history, message, toolArray)
@@ -139,7 +191,12 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                 var content = guarded
                         ? checked(GuardrailRunner.Side.OUTPUT, observation, config, answer, authorization, hop)
                         : answer;
-                conversationStore.addExchange(sessionId, message, content);
+                if (conversation != null) {
+                    conversations.answer(conversation, content, turn.inputTokens(), turn.outputTokens(),
+                            turn.totalTokens());
+                } else {
+                    conversationStore.addExchange(sessionId, message, content);
+                }
                 log.info("A2A answer from {}: {} chars, tokens={}/{}/{}", config.agentId(), content.length(),
                         turn.inputTokens(), turn.outputTokens(), turn.totalTokens());
                 prompts.tagResponse(observation, content);
@@ -154,6 +211,41 @@ public class A2aAgentExecutor implements A2aServer.Executor {
         } finally {
             observation.stop();
         }
+    }
+
+    /**
+     * A Claude Code agent, asked over A2A: the turn goes to baton-claude-code with the caller's
+     * token (the original person's, which that service checks against the account's owner). Images
+     * are not passed on.
+     */
+    private String claudeCode(Observation observation, AgentConfig config, String message, String sessionId,
+                              String authorization, boolean guarded, A2aHop hop) {
+        if (claudeCode == null) {
+            throw new IllegalStateException("Agent " + config.agentId() + " runs on Claude Code, which this "
+                    + "runtime cannot reach");
+        }
+        var command = claudeCodeTasks == null ? java.util.Optional.<String>empty()
+                : claudeCodeTasks.handle(config, authorization, message);
+        if (command.isPresent()) {
+            conversationStore.addExchange(sessionId, io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(message), command.get());
+            prompts.tagResponse(observation, command.get());
+            PromptObservations.outcome(observation, "task_command");
+            return command.get();
+        }
+        var answer = claudeCode.call(config.claudeCode(), authorization, sessionId, message, config.systemPrompt());
+        usageReporter.report(config.agentId(), config.llm().id(), config.llm().model(),
+                (int) answer.inputTokens(), (int) answer.outputTokens(), (int) answer.totalTokens(),
+                jwtIdentityReader.read(authorization), sessionId);
+        var text = answer.text().isBlank() ? "(no answer)" : answer.text();
+        var content = guarded
+                ? checked(GuardrailRunner.Side.OUTPUT, observation, config, text, authorization, hop)
+                : text;
+        conversationStore.addExchange(sessionId, message, content);
+        log.info("A2A answer from Claude Code agent {}: {} chars, error={}", config.agentId(), content.length(),
+                answer.error());
+        prompts.tagResponse(observation, content);
+        PromptObservations.outcome(observation, answer.error() ? "claude_code_error" : "success");
+        return content;
     }
 
     /** The text the route's guardrails leave on this side, or the refusal if they stop it. */

@@ -58,6 +58,7 @@ export default defineConfig({
 					label: 'Getting started',
 					items: [
 						{ label: 'Introduction', slug: 'guides/introduction' },
+						{ label: 'Baton compared', slug: 'guides/comparison' },
 						{ label: 'Quickstart', slug: 'guides/quickstart' },
 						{ label: 'Architecture', slug: 'guides/architecture' },
 						{ label: 'The console', slug: 'guides/console' },
@@ -70,6 +71,8 @@ export default defineConfig({
 						{ label: 'Expose a REST API as tools', slug: 'tutorials/rest-api-as-tools' },
 						{ label: 'Expose a SOAP service as tools', slug: 'tutorials/soap-service-as-tools' },
 						{ label: 'Build a knowledge base', slug: 'tutorials/knowledge-base' },
+						{ label: 'Your Claude Code, remotely', slug: 'tutorials/remote-claude-code' },
+						{ label: 'A booking assistant with state', slug: 'tutorials/booking-assistant' },
 					],
 				},
 				{
@@ -81,12 +84,15 @@ export default defineConfig({
 						{ label: 'APIs as MCP', slug: 'catalogues/apis-as-mcp' },
 						{ label: 'RAG sources', slug: 'catalogues/rag-sources' },
 						{ label: 'Agents', slug: 'catalogues/agents' },
+						{ label: 'Claude Code accounts', slug: 'catalogues/claude-code-accounts' },
 						{ label: 'Routes and budgets', slug: 'catalogues/routes-and-budgets' },
 					],
 				},
 				{
 					label: 'Guides',
 					items: [
+						{ label: 'Conversations and state', slug: 'guides/conversations-and-state' },
+						{ label: 'Agent activity', slug: 'guides/agent-activity' },
 						{ label: 'Routes, guardrails and budgets', slug: 'guides/routing-guardrails-budgets' },
 						{ label: 'GitOps', slug: 'guides/gitops' },
 						{ label: 'Security', slug: 'guides/security' },

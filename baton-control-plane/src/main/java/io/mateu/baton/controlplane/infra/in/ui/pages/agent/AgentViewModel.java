@@ -64,23 +64,48 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
     String description;
 
     @Section("Model")
-    @NotEmpty
     @Lookup(search = CatalogueReferenceOptions.class, label = CatalogueReferenceOptions.class)
     @Label("LLM")
     @Help("An LLM from the LLM catalogue. Unlike a missing tool, a missing model leaves "
-            + "nothing to answer with, so an agent is not served without a usable one.")
+            + "nothing to answer with, so an agent is not served without a usable one. Not needed "
+            + "when the agent runs on a Claude Code account.")
     String llmId;
+
+    @Lookup(search = CatalogueReferenceOptions.class, label = CatalogueReferenceOptions.class)
+    @Label("Claude Code account")
+    @Help("Instead of a model: run this agent as Claude Code with a person's own subscription. "
+            + "Only that account's owner can then use the agent, and its MCP servers and RAG "
+            + "sources do not apply (Claude Code brings its own tools). Leave empty for a model.")
+    String claudeCodeAccountId;
 
     @Section("Instructions")
     @NotEmpty
     @Multiline
+    @Stereotype(FieldStereotype.textarea)
     @Help("Everything the model is told before anything a user says. It decides whether the "
             + "agent reports a failed tool call or invents an answer around it.")
     String systemPrompt;
 
     @Multiline
+    @Stereotype(FieldStereotype.textarea)
     @Help("Optional JSON output schema. Required for agents published for workflow execution. Console edits do not publish workflow capabilities.")
     String outputSchema;
+
+    @Section("State and memory")
+    @Multiline
+    @Stereotype(FieldStereotype.textarea)
+    @HiddenInList
+    @Help("Optional. The state this agent works with, as YAML, one field per line: "
+            + "`nights: {type: integer, min: 1, max: 30}`, `board: {type: enum, values: [RO, BB]}`, "
+            + "`language: {type: string, scope: user}`. Types: string, integer, number, boolean, date, "
+            + "datetime, enum, list (with items). The model sees it every turn and changes it with a tool; "
+            + "scope user keeps a field across the user's conversations. Not for Claude Code agents.")
+    String state;
+
+    @HiddenInList
+    @Help("How many of a conversation's last messages the model is shown (a question and its answer "
+            + "are two). Empty: the runtime's default, 20.")
+    Integer historyMessages;
 
     @Section("Tools and sources")
     @Stereotype(FieldStereotype.checkbox)
@@ -118,12 +143,18 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
 
     public String create(HttpRequest httpRequest) {
         return createAgentUseCase.handle(new CreateAgentCommand(newId, name, systemPrompt, llmId,
-                mcpIds, ragIds, peerAgentIds, description, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema)));
+                mcpIds, ragIds, peerAgentIds, description, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema),
+                blankToNull(claudeCodeAccountId), StateYaml.read(state), historyMessages));
     }
 
     public void save(HttpRequest httpRequest) {
         updateAgentUseCase.handle(new UpdateAgentCommand(id, name, systemPrompt, llmId,
-                mcpIds, ragIds, peerAgentIds, description, enabled, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema)));
+                mcpIds, ragIds, peerAgentIds, description, enabled, io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.readMap(outputSchema),
+                blankToNull(claudeCodeAccountId), StateYaml.read(state), historyMessages));
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     /**
@@ -137,9 +168,16 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
         try {
             var resolved = resolveAgentConfigUseCase.handle(id);
             var sb = new StringBuilder();
-            sb.append("LLM: ").append(resolved.llm().name())
-                    .append(" (").append(resolved.llm().provider()).append('/')
-                    .append(resolved.llm().model()).append(")\n");
+            if (resolved.claudeCode() != null) {
+                sb.append("Claude Code: account ").append(resolved.claudeCode().accountName())
+                        .append(", owner ").append(resolved.claudeCode().owner())
+                        .append(", model ").append(resolved.llm().model()).append('\n')
+                        .append("Runs at ").append(resolved.claudeCode().url()).append('\n');
+            } else {
+                sb.append("LLM: ").append(resolved.llm().name())
+                        .append(" (").append(resolved.llm().provider()).append('/')
+                        .append(resolved.llm().model()).append(")\n");
+            }
             sb.append("MCP servers served: ").append(resolved.mcps().size()).append('\n');
             resolved.mcps().forEach(m -> sb.append("  - ").append(m.name())
                     .append(" ").append(m.url()).append('\n'));
@@ -189,12 +227,15 @@ public class AgentViewModel implements CatalogueEditor<AgentDto>, OptionsSupplie
         name = dto.name();
         description = dto.description();
         llmId = dto.llmId();
+        claudeCodeAccountId = dto.claudeCodeAccountId();
         systemPrompt = dto.systemPrompt();
         mcpIds = new ArrayList<>(dto.mcpIds());
         ragIds = new ArrayList<>(dto.ragIds());
         peerAgentIds = new ArrayList<>(dto.peerAgentIds());
         enabled = dto.enabled();
         outputSchema = io.mateu.baton.controlplane.infra.out.persistence.JsonDocuments.write(dto.outputSchema());
+        state = StateYaml.write(dto.state());
+        historyMessages = dto.historyMessages();
         lastPreview = null;
         return this;
     }

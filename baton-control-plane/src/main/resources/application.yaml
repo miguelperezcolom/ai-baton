@@ -66,6 +66,10 @@ baton:
   # /a2a/{agentId}. Every agent-runtime replica serves every agent there.
   a2a-base-url: ${BATON_AGENT_URL:http://localhost:8095}
 
+  # Where baton-claude-code runs the turns of the agents that are Claude Code: a Claude Code agent's
+  # resolved configuration points at this plus /accounts/{account}.
+  claude-code-base-url: ${BATON_CLAUDE_CODE_URL:http://localhost:8120}
+
   # What answers a prompt no route matches and that names no agent of its own.
   default-agent-id: ${BATON_DEFAULT_AGENT_ID:assistant}
 

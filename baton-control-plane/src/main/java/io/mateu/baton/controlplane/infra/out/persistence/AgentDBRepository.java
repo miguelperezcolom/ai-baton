@@ -28,12 +28,15 @@ public class AgentDBRepository implements AgentRepository {
         e.setId(agent.getId().value());
         e.setName(agent.getName().value());
         e.setSystemPrompt(agent.getSystemPrompt().value());
-        e.setLlmId(agent.getLlmId().value());
+        e.setLlmId(agent.getLlmId() == null ? null : agent.getLlmId().value());
+        e.setClaudeCodeAccountId(agent.runsOnClaudeCode() ? agent.getClaudeCodeAccountId().value() : null);
         e.setMcpIds(IdList.join(agent.getMcpIds().stream().map(McpId::value).toList()));
         e.setRagIds(IdList.join(agent.getRagIds().stream().map(RagId::value).toList()));
         e.setPeerAgentIds(IdList.join(agent.getPeerAgentIds().stream().map(AgentId::value).toList()));
         e.setDescription(agent.getDescription());
         e.setOutputSchema(JsonDocuments.write(agent.getOutputSchema()));
+        e.setStateDefinition(agent.getState().isEmpty() ? null : JsonDocuments.write(agent.getState()));
+        e.setHistoryMessages(agent.getHistoryMessages());
         e.setEnabled(agent.getEnabled().value());
         e.setCreated(agent.getCreated().value());
         entities.save(e);
@@ -61,16 +64,21 @@ public class AgentDBRepository implements AgentRepository {
     }
 
     static Agent toDomain(AgentEntity e) {
-        return new Agent(
+        var agent = new Agent(
                 new AgentId(e.getId()),
                 new Name(e.getName()),
                 new SystemPrompt(e.getSystemPrompt()),
-                new LlmId(e.getLlmId()),
+                e.getLlmId() == null ? null : new LlmId(e.getLlmId()),
                 IdList.split(e.getMcpIds()).stream().map(McpId::new).toList(),
                 IdList.split(e.getRagIds()).stream().map(RagId::new).toList(),
                 IdList.split(e.getPeerAgentIds()).stream().map(AgentId::new).toList(),
                 e.getDescription(),
                 new Enabled(e.isEnabled()),
-                new Time(e.getCreated()), JsonDocuments.readMap(e.getOutputSchema()));
+                new Time(e.getCreated()), JsonDocuments.readMap(e.getOutputSchema()),
+                e.getClaudeCodeAccountId() == null ? null
+                        : new io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId(e.getClaudeCodeAccountId()));
+        agent.defineState(JsonDocuments.readMap(e.getStateDefinition()));
+        agent.keepHistory(e.getHistoryMessages());
+        return agent;
     }
 }

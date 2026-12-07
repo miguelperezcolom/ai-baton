@@ -83,6 +83,8 @@ services:
       BATON_DB_PASSWORD: ${BATON_DB_PASSWORD:-baton}
       BATON_CRYPTO_KEY: ${BATON_CRYPTO_KEY:?copy .env.example to .env}
       BATON_AGENT_URL: http://agent:8095
+      # Where the agents that are Claude Code run (the claude-code profile below).
+      BATON_CLAUDE_CODE_URL: http://claude-code:8120
       # First start: a model, Baton's documentation as a RAG source and an assistant using both.
       BATON_SEED_LLM_PROVIDER: ${BATON_SEED_LLM_PROVIDER:-OPENAI_COMPATIBLE}
       BATON_SEED_LLM_MODEL: ${BATON_SEED_LLM_MODEL:-qwen2.5:3b}
@@ -105,10 +107,16 @@ services:
     image: ghcr.io/miguelperezcolom/baton-agent:${BATON_VERSION:-local}
     depends_on:
       control-plane: {condition: service_started}
+      postgres: {condition: service_healthy}
     environment:
       <<: *baton-common
       BATON_CONTROL_PLANE_URL: http://control-plane:8110
       BATON_AGENT_URL: http://agent:8095
+      # Saved conversations and agent state: a schema of their own in the same database.
+      BATON_AGENT_DB_URL: jdbc:postgresql://postgres:5432/baton
+      BATON_AGENT_DB_SCHEMA: baton_agent
+      BATON_AGENT_DB_USERNAME: baton
+      BATON_AGENT_DB_PASSWORD: ${BATON_DB_PASSWORD:-baton}
       # For MCP servers set to exchange the caller's token (RFC 8693): the Keycloak client the
       # agent exchanges as. Keycloak is reached inside the network; the tokens it issues still say
       # iss localhost:8180 (KC_HOSTNAME).
@@ -129,6 +137,30 @@ services:
     # MCP clients connect here: http://localhost:8113/{api-id}/mcp
     ports: ["8113:8113"]
 
+  # Claude Code with a person's own Claude subscription, for the agents that are Claude Code.
+  # Opt-in (its image carries the CLI, Node, a JDK and Maven): docker compose --profile claude-code up
+  # Never published: only the agent runtime calls it, with the caller's token.
+  claude-code:
+    profiles: [claude-code]
+    build:
+      context: ../..
+      target: claude-code
+      args: {MODULE: baton-claude-code}
+    image: ghcr.io/miguelperezcolom/baton-claude-code:${BATON_VERSION:-local}
+    depends_on:
+      control-plane: {condition: service_started}
+    environment:
+      <<: *baton-common
+      BATON_CONTROL_PLANE_URL: http://control-plane:8110
+      # Optional: email when a background task ends (the account's "Notify email").
+      BATON_SMTP_HOST: ${BATON_SMTP_HOST:-}
+      BATON_SMTP_PORT: ${BATON_SMTP_PORT:-587}
+      BATON_SMTP_USERNAME: ${BATON_SMTP_USERNAME:-}
+      BATON_SMTP_PASSWORD: ${BATON_SMTP_PASSWORD:-}
+      BATON_MAIL_FROM: ${BATON_MAIL_FROM:-baton@localhost}
+    volumes:
+      - claude-code:/workspaces
+
   # The one address the browser uses: the console, and the chat under /ai.
   proxy:
     image: caddy:2.10-alpine
@@ -140,3 +172,4 @@ services:
 volumes:
   postgres:
   ollama:
+  claude-code:

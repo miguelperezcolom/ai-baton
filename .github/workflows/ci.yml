@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: 21
           distribution: temurin
@@ -44,7 +44,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        module: [baton-control-plane, baton-agent, baton-api-mcp]
+        module: [baton-control-plane, baton-agent, baton-api-mcp, baton-claude-code]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -53,7 +53,7 @@ jobs:
 
       - name: Log in to GHCR
         if: github.event_name == 'push'
-        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -74,6 +74,8 @@ jobs:
         with:
           context: .
           build-args: MODULE=${{ matrix.module }}
+          # baton-claude-code has its own stage (the CLI and a toolchain); the others are the last one.
+          target: ${{ matrix.module == 'baton-claude-code' && 'claude-code' || 'runtime' }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.tags.outputs.tags }}

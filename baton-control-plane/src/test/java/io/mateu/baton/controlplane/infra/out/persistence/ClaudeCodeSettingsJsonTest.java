@@ -1,0 +1,63 @@
+package io.mateu.baton.controlplane.infra.out.persistence;
+
+import io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodePermissionMode;
+import io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeSettings;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Settings stored before background tasks read with their defaults; the new ones round-trip. */
+class ClaudeCodeSettingsJsonTest {
+
+    @Test
+    void settings_stored_before_tasks_get_the_task_defaults() {
+        var s = ClaudeCodeAccountDBRepository.readSettings("""
+                {"repositories":["https://github.com/a/b.git"],"model":"opus","permissionMode":"ACCEPT_EDITS",
+                 "allowedTools":["Read"],"disallowedTools":[],"maxTurns":null,"timeoutMinutes":45,
+                 "appendSystemPrompt":null,"allowServiceCallers":false}""", "x");
+        assertThat(s.model()).isEqualTo("opus");
+        assertThat(s.timeoutMinutes()).isEqualTo(45);
+        assertThat(s.taskTimeoutMinutes()).isEqualTo(ClaudeCodeSettings.DEFAULT_TASK_TIMEOUT_MINUTES);
+        assertThat(s.notifyEmail()).isNull();
+        assertThat(s.remoteControl()).isFalse();
+        assertThat(s.plugins()).isEmpty();
+        assertThat(s.skills()).isEmpty();
+    }
+
+    @Test
+    void remote_control_plugins_and_skills_are_validated_and_round_trip() throws Exception {
+        assertThatThrownBy(() -> settings(List.of("not a marketplace"), List.of(), List.of()))
+                .hasMessageContaining("marketplace");
+        assertThatThrownBy(() -> settings(List.of(), List.of("bad plugin; rm -rf"), List.of()))
+                .hasMessageContaining("plugin");
+        assertThatThrownBy(() -> settings(List.of(), List.of(), List.of("/etc/passwd")))
+                .hasMessageContaining("git URL");
+        var ok = settings(List.of("anthropics/claude-plugins-official", "https://example.com/marketplace.json"),
+                List.of("commit-commands@claude-plugins-official", "formatter"),
+                List.of("https://github.com/ana/skills.git"));
+        assertThat(ClaudeCodeAccountDBRepository.readSettings(
+                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(ok), "x")).isEqualTo(ok);
+    }
+
+    private static ClaudeCodeSettings settings(List<String> marketplaces, List<String> plugins, List<String> skills) {
+        return new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(), List.of(), null, 30,
+                null, false, 60, null, null, true, marketplaces, plugins, skills);
+    }
+
+    @Test
+    void the_task_settings_are_validated() throws Exception {
+        assertThatThrownBy(() -> new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(),
+                List.of(), null, 30, null, false, 2000, null, null)).hasMessageContaining("24 hours");
+        assertThatThrownBy(() -> new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(),
+                List.of(), null, 30, null, false, 60, "not-an-email", null)).hasMessageContaining("email");
+        assertThatThrownBy(() -> new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(),
+                List.of(), null, 30, null, false, 60, null, "ftp://x")).hasMessageContaining("webhook");
+        var ok = new ClaudeCodeSettings(List.of(), null, ClaudeCodePermissionMode.PLAN, List.of(),
+                List.of(), null, 30, null, false, 600, "ana@example.com", "https://ntfy.sh/ana-tasks");
+        assertThat(ClaudeCodeAccountDBRepository.readSettings(
+                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(ok), "x")).isEqualTo(ok);
+    }
+}

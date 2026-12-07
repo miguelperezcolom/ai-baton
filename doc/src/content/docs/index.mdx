@@ -20,6 +20,10 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
+<div style={{ maxWidth: '920px', margin: '1.5rem auto 0', aspectRatio: '16 / 9', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 30px 90px -40px rgba(0,0,0,.6)' }}>
+  <iframe src="https://www.youtube-nocookie.com/embed/JscZ2SeaXXY?rel=0" title="Baton in 3 minutes: govern and run AI agents" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style={{ width: '100%', height: '100%', border: 0, display: 'block' }}></iframe>
+</div>
+
 ## What Baton gives you
 
 <CardGrid>
@@ -50,6 +54,11 @@ import { Card, CardGrid } from '@astrojs/starlight/components';
     Draw automations in the console: a webhook, a schedule or an event starts them, and they call
     agents and catalogued API operations, with retries and idempotency. Baton keeps them;
     EventConductor runs them. [Flows](/guides/flows/)
+  </Card>
+  <Card title="Your own Claude Code, remotely" icon="seti:shell">
+    Run Claude Code on the server with your own Claude subscription and your repositories, and
+    ask it things from the chat, or leave it working on background tasks.
+    [Claude Code accounts](/catalogues/claude-code-accounts/)
   </Card>
   <Card title="Runs anywhere, models included" icon="laptop">
     `docker compose up` runs the whole platform locally on Ollama, with no API key. Switch to

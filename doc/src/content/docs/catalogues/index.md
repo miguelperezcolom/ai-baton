@@ -27,6 +27,7 @@ missing or unusable model refuses the agent.
 |---|---|
 | [Models](/catalogues/models/) | An LLM or embedding model: provider, model id, options and an encrypted key. |
 | [MCP servers](/catalogues/mcp-servers/) | An MCP server someone else runs, whose tools agents may use. |
+| [Claude Code accounts](/catalogues/claude-code-accounts/) | A person's own Claude subscription, run as Claude Code on the server for the agents that use it. |
 | [APIs as MCP](/catalogues/apis-as-mcp/) | A REST (OpenAPI) or SOAP (WSDL) API whose chosen operations Baton serves as MCP tools. |
 | [RAG sources](/catalogues/rag-sources/) | A vector store collection an agent can search. |
 | [Agents](/catalogues/agents/) | A system prompt, a model, and the tools, sources and peers it may use. |

@@ -6,6 +6,7 @@ import io.mateu.baton.controlplane.domain.aggregates.llm.vo.LlmProvider;
 import io.mateu.baton.controlplane.domain.aggregates.llm.vo.LlmUsability;
 import io.mateu.baton.controlplane.domain.aggregates.llm.vo.ModelName;
 import io.mateu.baton.controlplane.domain.aggregates.llm.vo.SamplingOptions;
+import io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity;
 import io.mateu.baton.controlplane.domain.aggregates.shared.vo.Enabled;
 import io.mateu.baton.controlplane.domain.aggregates.shared.vo.Name;
 import io.mateu.baton.controlplane.domain.aggregates.shared.vo.Time;
@@ -39,6 +40,11 @@ public class Llm {
     Credential credential;
     Enabled enabled;
     Time created;
+    /**
+     * Set when this model is paid for with Anthropic's workload identity federation instead of an
+     * API key; null for the key. See {@link WorkloadIdentity}.
+     */
+    WorkloadIdentity workloadIdentity;
 
     public static Llm of(LlmId id, Name name, LlmProvider provider, ModelName model,
                          String baseUrl, SamplingOptions sampling) {
@@ -69,6 +75,23 @@ public class Llm {
     }
 
     /**
+     * Everything except the credential, including how the model is paid for. Unlike the key,
+     * workload identity is not a secret — identifiers and a file path — so it travels with the
+     * ordinary edit. Null switches the entry back to its API key, which is kept meanwhile.
+     */
+    public void update(Name name, LlmProvider provider, ModelName model,
+                       String baseUrl, SamplingOptions sampling, Enabled enabled,
+                       WorkloadIdentity workloadIdentity) {
+        update(name, provider, model, baseUrl, sampling, enabled);
+        this.workloadIdentity = workloadIdentity;
+    }
+
+    /** True when this model is paid for with workload identity rather than an API key. */
+    public boolean usesWorkloadIdentity() {
+        return workloadIdentity != null;
+    }
+
+    /**
      * Replaces the credential with an already-encrypted one. The only way it ever changes.
      */
     public void replaceCredential(Credential credential) {
@@ -82,7 +105,7 @@ public class Llm {
      * and both got it wrong for the same entry. See {@link LlmUsability}.
      */
     public LlmUsability usability() {
-        return LlmUsability.of(enabled.value(), provider, credential.isSet());
+        return LlmUsability.of(enabled.value(), provider, credential.isSet(), workloadIdentity);
     }
 
     /** Whether an agent may be served this LLM. The reason is in {@link #usability()}. */

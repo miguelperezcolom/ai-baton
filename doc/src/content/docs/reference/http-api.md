@@ -7,8 +7,14 @@ description: "Every HTTP endpoint the Baton services expose, who may call it and
 
 | Method and path | Caller | What it does |
 |---|---|---|
-| `POST /ai/api/agent/stream` | Signed-in users (bearer token) | Chat with server-sent events. Body `{"message","sessionId", "currentRoute"?, "locale"?, "menuContext"?, "context"?}`. Headers `X-Agent-Channel` and `X-Default-Agent` are optional. Events: [Architecture](/guides/architecture/#what-the-baton-agent-runtime-returns). |
-| `POST /ai/api/agent/chat` | Signed-in users | The same, answered as plain text in one piece. |
+| `POST /ai/api/agent/stream` | Signed-in users (bearer token) | Chat with server-sent events. Body `{"message","sessionId", "conversationId"?, "newConversation"?, "currentRoute"?, "locale"?, "menuContext"?, "context"?}`. Headers `X-Agent-Channel` and `X-Default-Agent` are optional. Events: [Architecture](/guides/architecture/#what-the-baton-agent-runtime-returns). |
+| `POST /ai/api/agent/chat` | Signed-in users | The same, answered as plain text in one piece. The conversation it used is in the `X-Conversation-Id` header. |
+| `GET /ai/api/conversations?agent=&archived=&before=&limit=` | The user, own token | Their saved conversations, newest first: `{items, next}`. See [Conversations and state](/guides/conversations-and-state/). |
+| `GET /ai/api/conversations/{id}` | The user, own token | One conversation: `{conversation, messages, state}`. Someone else's is a 404. |
+| `PATCH /ai/api/conversations/{id}` | The user, own token | `{"title"?, "archived"?}`. |
+| `DELETE /ai/api/conversations/{id}` | The user, own token | Deletes it, with its messages and its conversation-scoped state. |
+| `GET /ai/api/agents/{agentId}/memory` | The user, own token | What that agent keeps about them: `{agentId, values}`. |
+| `DELETE /ai/api/agents/{agentId}/memory` | The user, own token | Forgets it. |
 | `GET /a2a/{agentId}/.well-known/agent-card.json` | Anyone who can reach it | The agent's A2A Agent Card. |
 | `POST /a2a/{agentId}` | Bearer token | A2A JSON-RPC (`message/send`). Used by peer agents; see [A2A](/guides/routing-guardrails-budgets/#a2a-between-baton-agents). |
 
@@ -29,12 +35,37 @@ operations endpoints. See [EventConductor](/guides/eventconductor/).
 | `POST /internal/usage` | Agent runtime | Records token usage. |
 | `GET /internal/api-mcps`, `GET /internal/api-mcps/{id}` | `baton-api-mcp` | The APIs to serve, with their decrypted secrets. |
 | `GET /internal/workflow-agents` | EventConductor | The agents published to workflows, with their output schemas. |
+| `GET /internal/claude-code-accounts`, `GET /internal/claude-code-accounts/{id}` | `baton-claude-code` | The accounts with their decrypted tokens. 409 for one that cannot run (disabled, no token). |
 | `GET /internal/flow-operations` | `baton-api-mcp` | What each enabled flow may call through the operations gateway: `{flowId: ["api/tool"]}`. |
 | `/internal/workflow-agent-executions/**` | Workflow worker | Resolution, authorization, RAG and usage for workflow executions. |
 | `/actuator/health/**`, `/actuator/prometheus` | Probes and metrics | |
 
 Every `/internal/**` call must carry `X-Baton-Service-Token`. Never publish these paths: the
 compose proxy answers 404 for them. See [Security](/guides/security/#the-baton-service-token).
+
+## Claude Code runner (`baton-claude-code`, port 8120)
+
+Internal: only the agent runtime calls it. Every call needs the caller's own bearer token, and
+only the account's owner is let through.
+
+| Method and path | What it does |
+|---|---|
+| `POST /accounts/{id}/turns` | One request to Claude Code. Body `{"conversation","message","systemPrompt"?}`. With `Accept: text/event-stream`, events `started`, `text`, `tool` (`{"name","summary"}`), `result` (`{"text","error","usage",…}`) or `error`; otherwise the whole answer as JSON. 401 without a valid token, 403 for anyone but the owner (or a service, unless the account allows it), 409 when the account cannot run or the conversation is busy, 503 when it cannot verify tokens. |
+| `POST /accounts/{id}/conversations/{conversation}/cancel` | Stops the request running in that conversation. |
+| `POST /accounts/{id}/tasks` | Queues a [background task](/catalogues/claude-code-accounts/#background-tasks). Body `{"message","conversation"?,"systemPrompt"?,"agentId"?,"llmId"?,"model"?}`. 202 with the task and `ahead`; 429 when the account has too many waiting. |
+| `GET /accounts/{id}/tasks`, `GET /accounts/{id}/tasks/{task}` | The account's tasks, newest first, with `done`, `total`, `step`, `needsInput` and `question`; one task, also with its `result` and `history`. Owner, or an activity administrator. |
+| `POST /accounts/{id}/tasks/{task}/cancel` | Cancels a waiting or paused task, or stops a running one. Owner, or an activity administrator. |
+| `POST /accounts/{id}/tasks/{task}/pause` | Sets a waiting task aside, or stops a running one at its next safe point, keeping its conversation. 409 when it is already paused or has ended. Owner, or an activity administrator. |
+| `POST /accounts/{id}/tasks/{task}/resume` | Body `{"message"?}`. Queues a paused or interrupted task again, to continue its conversation (told "Carry on where you left off." by default). 409 otherwise. Owner, or an activity administrator. |
+| `POST /accounts/{id}/tasks/{task}/answer` | Body `{"message"}`. Answers the question a task ended with (`needsInput`); it is queued again to continue its conversation. 409 when it is not waiting for an answer. Owner only. |
+| `GET /activity`, `GET /activity?all=true` | [Agent activity](/guides/agent-activity/): `{"user","admin","all","tasks":[…]}`, the caller's tasks across the accounts they own; with `all=true`, everyone's, for activity administrators only (403 otherwise). |
+| `POST /task-tools/{key}/mcp` | The MCP server of a running task's own tools (`report_progress`, `needs_input`). The key is the run's own and dies with it; 404 otherwise. Called by Claude Code, never by people. |
+| `POST /accounts/{id}/login` | Starts the claude.ai sign-in for [Remote Control](/catalogues/claude-code-accounts/#remote-control): `{"url"}` to open. With body `{"code"}`, finishes it. Owner only: 403 for a service even when the account allows services. |
+| `POST /accounts/{id}/logout` | Signs out and stops Remote Control. |
+| `GET /accounts/{id}/remote` | `{"allowed","signedIn","state","url","since","lastOutput"}`; `state` is `OFF`, `STARTING`, `RUNNING`, `RESTARTING` or `FAILED`. |
+| `POST /accounts/{id}/remote/start`, `POST /accounts/{id}/remote/stop` | Starts (202) or stops Remote Control. 409 when the account does not allow it or nobody signed in. |
+| `POST /accounts/{id}/extensions` | Applies the account's [plugins and skills](/catalogues/claude-code-accounts/#plugins-and-skills) now: `{"problems":[…]}`. |
+| `/actuator/health/**` | Readiness includes `claudeCli`: the CLI answers `--version`. |
 
 ## API MCP server (`baton-api-mcp`, port 8113)
 

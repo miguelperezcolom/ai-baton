@@ -1,0 +1,105 @@
+package io.mateu.baton.controlplane.infra.in.ui.pages.activity;
+
+import io.mateu.baton.controlplane.infra.out.claudecode.ClaudeCodeActivityClient;
+import io.mateu.baton.controlplane.infra.out.claudecode.ClaudeCodeActivityClient.TaskView;
+import org.junit.jupiter.api.Test;
+
+import javax.net.ssl.SSLSession;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class ActivityPageTest {
+
+    static TaskView task(String id, String state, Integer done, Integer total, boolean needsInput, String title) {
+        return new TaskView(id, "anas", "ana", state, title, "2026-12-07T10:00:0" + id.length() + "Z", null, null, 75,
+                "Running mvn test", 3, List.of("Reading pom.xml", "Running mvn test"), null, null, done, total,
+                total == null ? null : "Fixing the test", needsInput, needsInput ? "Which version?" : null, 1, 0.25,
+                List.of());
+    }
+
+    @Test
+    void needs_you_comes_first_and_is_highlighted_and_bars_say_how_far() {
+        var tasks = ActivityPage.ordered(List.of(task("d", "DONE", null, null, false, "Old"),
+                task("r", "RUNNING", 2, 5, false, "Plan"), task("q", "DONE", 3, 3, true, "Bump"),
+                task("w", "RUNNING", null, null, false, "No plan")));
+        assertThat(tasks).extracting(TaskView::id).containsExactly("q", "r", "w", "d");
+
+        var html = ActivityPage.summaryHtml(tasks, false);
+        assertThat(html).contains("2 running").contains("1 needs you")
+                .contains("<progress style=\"width:75%\" value=\"2\" max=\"5\"></progress> <small>2/5</small>")
+                // Running without a plan: indeterminate.
+                .contains("<progress style=\"width:75%\"></progress>")
+                .contains("border-left: 4px solid var(--lumo-warning-color")
+                .contains("Which version?").contains("Fixing the test").contains("1 min");
+    }
+
+    @Test
+    void what_a_task_says_is_escaped() {
+        var evil = task("x", "DONE", null, null, false, "<img src=x onerror=alert(1)>");
+        assertThat(ActivityPage.summaryHtml(List.of(evil), false)).doesNotContain("<img").contains("&lt;img");
+        var asking = new TaskView("x", "anas", "ana", "DONE", "t", null, null, null, 1, null, 0, List.of(),
+                "<script>x</script>", null, null, null, null, true, "<b>sure?</b>", 1, null,
+                List.of(new ClaudeCodeActivityClient.Action("2026-12-07T10:00:00Z", "root", "paused", true, null)));
+        var details = ActivityPage.detailsHtml(asking);
+        assertThat(details).doesNotContain("<script>").doesNotContain("<b>sure?</b>").contains("&lt;b&gt;sure?")
+                .contains("paused by root (activity administrator)");
+    }
+
+    @Test
+    void the_all_agents_view_groups_by_owner_and_account() {
+        var bobs = new TaskView("b", "bobs", "bob", "RUNNING", "Bob's", null, null, null, 1, null, 0, List.of(), null,
+                null, null, null, null, false, null, 1, null, List.of());
+        var html = ActivityPage.summaryHtml(List.of(task("a", "RUNNING", 1, 2, false, "Ana's"), bobs), true);
+        assertThat(html).contains("<h4 style=\"margin:12px 0 4px 0\">ana — anas</h4>")
+                .contains("<h4 style=\"margin:12px 0 4px 0\">bob — bobs</h4>");
+        assertThat(html.indexOf("ana — anas")).isLessThan(html.indexOf("bob — bobs"));
+    }
+
+    @Test
+    void the_client_forwards_the_signed_in_persons_token_and_says_why_it_was_refused() {
+        var sent = new ArrayList<HttpRequest>();
+        var client = new ClaudeCodeActivityClient("http://cc:8120/", request -> {
+            sent.add(request);
+            if (request.uri().getPath().endsWith("/pause")) {
+                return response(409, "{\"error\":\"Task t1 has ended (done): there is nothing to pause.\"}");
+            }
+            return response(200, "{\"user\":\"ana\",\"admin\":false,\"all\":false,\"tasks\":[{\"id\":\"t1\","
+                    + "\"account\":\"anas\",\"state\":\"RUNNING\",\"title\":\"x\",\"done\":1,\"total\":2,\"extra\":1}]}");
+        });
+        var activity = client.activity(false, "Bearer ana-token");
+        assertThat(activity.tasks()).singleElement().satisfies(t -> assertThat(t.total()).isEqualTo(2));
+        assertThat(sent.getFirst().uri()).isEqualTo(URI.create("http://cc:8120/activity"));
+        assertThat(sent.getFirst().headers().firstValue("Authorization")).contains("Bearer ana-token");
+
+        assertThatThrownBy(() -> client.pause("anas", "t1", "Bearer ana-token"))
+                .hasMessage("Task t1 has ended (done): there is nothing to pause.");
+        assertThat(sent.getLast().uri().getPath()).isEqualTo("/accounts/anas/tasks/t1/pause");
+        assertThatThrownBy(() -> client.activity(false, null)).hasMessageContaining("Sign in again");
+        assertThatThrownBy(() -> client.cancel("../x", "t1", "Bearer a")).hasMessage("Choose a task first.");
+        client.activity(true, "Bearer ana-token");
+        assertThat(sent.getLast().uri().getQuery()).isEqualTo("all=true");
+    }
+
+    static HttpResponse<String> response(int status, String body) {
+        return new HttpResponse<>() {
+            public int statusCode() { return status; }
+            public HttpRequest request() { return null; }
+            public Optional<HttpResponse<String>> previousResponse() { return Optional.empty(); }
+            public HttpHeaders headers() { return HttpHeaders.of(Map.of(), (a, b) -> true); }
+            public String body() { return body; }
+            public Optional<SSLSession> sslSession() { return Optional.empty(); }
+            public URI uri() { return null; }
+            public HttpClient.Version version() { return HttpClient.Version.HTTP_1_1; }
+        };
+    }
+}

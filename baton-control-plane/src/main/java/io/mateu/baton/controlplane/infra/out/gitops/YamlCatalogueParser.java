@@ -48,6 +48,7 @@ final class YamlCatalogueParser {
         var budgets = new ArrayList<BudgetManifest>();
         var routes = new ArrayList<RouteManifest>();
         var flows = new ArrayList<FlowManifest>();
+        var claudeCodeAccounts = new ArrayList<io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest>();
 
         for (var entry : files.entrySet()) {
             var file = entry.getKey();
@@ -68,14 +69,17 @@ final class YamlCatalogueParser {
                 case "budget" -> budgets.add(convert(node, BudgetManifest.class, file));
                 case "route" -> routes.add(convert(node, RouteManifest.class, file));
                 case "flow" -> flows.add(convert(node, FlowManifest.class, file));
+                case "claudecode" -> claudeCodeAccounts.add(convert(node,
+                        io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest.class, file));
                 default -> throw new IllegalStateException("File '" + file + "' has kind '" + kind
-                        + "', which is not one of llm, mcp, apimcp, rag, agent, budget, route, flow.");
+                        + "', which is not one of llm, mcp, apimcp, rag, agent, budget, route, flow, claudecode.");
             }
         }
-        log.info("GitOps read {} llm, {} mcp, {} apimcp, {} rag, {} agent, {} budget, {} route, {} flow from {}",
+        log.info("GitOps read {} llm, {} mcp, {} apimcp, {} rag, {} agent, {} budget, {} route, {} flow, {} claudecode from {}",
                 llms.size(), mcps.size(), apiMcps.size(), rags.size(), agents.size(), budgets.size(),
-                routes.size(), flows.size(), origin);
-        return new DesiredCatalogue(llms, mcps, apiMcps, rags, agents, budgets, routes, flows);
+                routes.size(), flows.size(), claudeCodeAccounts.size(), origin);
+        return new DesiredCatalogue(llms, mcps, apiMcps, rags, agents, budgets, routes, flows,
+                claudeCodeAccounts);
     }
 
     private static JsonNode parse(String filePath, String body) {

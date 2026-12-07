@@ -43,6 +43,9 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
         var retrieval = new TreeMap<String, WorkflowCatalogueStore.FrozenRag>();
         for (var manifest : desired.agents()) {
             if (!managed.isManaged("agent", manifest.id()) || manifest.outputSchema() == null || !enabled(manifest.enabled())) continue;
+            // A Claude Code agent is someone's own subscription and answers in prose, not to a
+            // schema: it is not offered as a durable workflow step.
+            if (manifest.claudeCode() != null && !manifest.claudeCode().isBlank()) continue;
             try {
                 WorkflowOutputSchemas.validate(manifest.outputSchema());
                 var llm = model(required(modelDefinitions, "llm", manifest.llm()));
@@ -74,7 +77,8 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
                 var peers = new ArrayList<WorkflowAgentConfig.Peer>();
                 for (var id : ids(manifest.peers())) {
                     var p = required(agentDefinitions, "agent", id);
-                    if (!enabled(p.enabled()) || p.outputSchema() == null)
+                    if (!enabled(p.enabled()) || p.outputSchema() == null
+                            || (p.claudeCode() != null && !p.claudeCode().isBlank()))
                         throw new IllegalArgumentException("Workflow peer is unavailable");
                     peers.add(new WorkflowAgentConfig.Peer(id, name(p.name(), id), p.description(), workflowUrl + "/a2a/" + id));
                 }
@@ -93,6 +97,10 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
     private WorkflowAgentConfig.Llm model(LlmManifest m) {
         if (!enabled(m.enabled()) || m.provider() == null || !m.provider().isApiKeyBased()
                 || m.model() == null || m.model().isBlank()) throw new IllegalArgumentException("Model dependency is unavailable");
+        // Workflow agents run in EventConductor, which is handed a key; it has no platform token
+        // of its own to exchange under a federation rule.
+        if (m.workloadIdentity() != null) throw new IllegalArgumentException(
+                "Model uses workload identity, which workflow agents do not support yet");
         // Only credentials may come from the protected live store. All capabilities, prompts,
         // URLs, sampling, and model names always come from this exact fetched GitOps publication.
         var key = m.credentialEnv() == null || m.credentialEnv().isBlank() ? null : credentials.resolve(m.credentialEnv());

@@ -28,7 +28,7 @@ public interface ToolProgressListener {
     /**
      * @param name   the tool's name as the model sees it, e.g. {@code crm_findCustomers}
      * @param server where it runs: the MCP server's name, the RAG source's or the peer agent's id
-     * @param kind   {@code mcp}, {@code rag} or {@code a2a}
+     * @param kind   {@code mcp}, {@code rag}, {@code a2a} or {@code state}
      */
     void toolStarted(String name, String server, String kind);
 

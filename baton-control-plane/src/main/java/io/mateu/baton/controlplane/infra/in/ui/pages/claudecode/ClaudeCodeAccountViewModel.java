@@ -1,0 +1,274 @@
+package io.mateu.baton.controlplane.infra.in.ui.pages.claudecode;
+
+import io.mateu.baton.controlplane.application.out.query.dto.ClaudeCodeAccountDto;
+import io.mateu.baton.controlplane.application.usecases.claudecode.CreateClaudeCodeAccountCommand;
+import io.mateu.baton.controlplane.application.usecases.claudecode.CreateClaudeCodeAccountUseCase;
+import io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretCommand;
+import io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretCommand.Which;
+import io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretUseCase;
+import io.mateu.baton.controlplane.application.usecases.claudecode.UpdateClaudeCodeAccountCommand;
+import io.mateu.baton.controlplane.application.usecases.claudecode.UpdateClaudeCodeAccountUseCase;
+import io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodePermissionMode;
+import io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeSettings;
+import io.mateu.baton.controlplane.infra.in.ui.commons.crud.CatalogueEditor;
+import io.mateu.uidl.annotations.Action;
+import io.mateu.uidl.annotations.Colspan;
+import io.mateu.uidl.annotations.Help;
+import io.mateu.uidl.annotations.HiddenInCreate;
+import io.mateu.uidl.annotations.HiddenInList;
+import io.mateu.uidl.annotations.Multiline;
+import io.mateu.uidl.annotations.ReadOnly;
+import io.mateu.uidl.annotations.Section;
+import io.mateu.uidl.annotations.Stereotype;
+import io.mateu.uidl.annotations.Toolbar;
+import io.mateu.uidl.data.FieldStereotype;
+import io.mateu.uidl.data.Message;
+import io.mateu.uidl.data.State;
+import io.mateu.uidl.interfaces.HttpRequest;
+import jakarta.validation.constraints.NotEmpty;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Service;
+
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * A person's Claude subscription, for {@code baton-claude-code} to run Claude Code with.
+ *
+ * <p>The token is the one {@code claude setup-token} prints. It is typed once, stored encrypted and
+ * never shown back; an empty field keeps it. Lists (repositories, tools) are one entry per line.
+ */
+@Service
+@Scope("prototype")
+@RequiredArgsConstructor
+public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAccountDto> {
+
+    @Section("Account")
+    @ReadOnly
+    @HiddenInCreate
+    String id;
+
+    @HiddenInList
+    @Help("Referenced by agents whose engine is Claude Code. Cannot be changed once created.")
+    String newId;
+
+    @NotEmpty
+    String name;
+
+    @NotEmpty
+    @Help("The Baton user whose subscription this is: their username (or subject). Only they can "
+            + "use it.")
+    String owner;
+
+    @Multiline
+    @HiddenInList
+    String description;
+
+    @Section("Credentials")
+    @ReadOnly
+    @Help("Whether the OAuth token is stored. It is never shown, here or anywhere else.")
+    String tokenStatus;
+
+    @HiddenInList
+    @Stereotype(FieldStereotype.password)
+    @Help("On your own machine run `claude setup-token`, sign in with your Claude account (Pro or "
+            + "Max) and paste the token it prints. It uses your plan, not the API. Leave empty to "
+            + "keep the stored one.")
+    String newToken;
+
+    @ReadOnly
+    @HiddenInList
+    @Help("Whether a GitHub token is stored, to clone private repositories and push.")
+    String githubTokenStatus;
+
+    @HiddenInList
+    @Stereotype(FieldStereotype.password)
+    @Help("Optional. A fine-grained GitHub token for the repositories below. Leave empty to keep "
+            + "the stored one.")
+    String newGithubToken;
+
+    @Section("Workspace")
+    @Multiline
+    @HiddenInList
+    @Colspan(2)
+    @Help("Git URLs, one per line, cloned into the workspace the first time it is used. The "
+            + "workspace persists, like your own machine's disk.")
+    String repositories;
+
+    @Section("Behaviour")
+    @HiddenInList
+    @Help("opus, sonnet or a full model name. Empty for Claude Code's default.")
+    String model;
+
+    @HiddenInList
+    @Help("Nobody is at the keyboard to approve a tool, so what the mode and the allowed tools do "
+            + "not cover is refused. 'Accept edits' edits files and runs only the allowed tools. "
+            + "'Bypass permissions' runs anything: only when the container is the whole boundary.")
+    ClaudeCodePermissionMode permissionMode = ClaudeCodePermissionMode.ACCEPT_EDITS;
+
+    @Multiline
+    @HiddenInList
+    @Help("One per line, as Claude Code's --allowedTools takes them, e.g. Bash(git:*).")
+    String allowedTools = String.join("\n", ClaudeCodeSettings.DEFAULT_ALLOWED_TOOLS);
+
+    @Multiline
+    @HiddenInList
+    @Help("One per line: never allowed, whatever else says so.")
+    String disallowedTools;
+
+    @HiddenInList
+    @Help("Empty for no limit.")
+    Integer maxTurns;
+
+    @HiddenInList
+    @Help("A turn still running after this is stopped.")
+    int timeoutMinutes = ClaudeCodeSettings.DEFAULT_TIMEOUT_MINUTES;
+
+    @Multiline
+    @HiddenInList
+    @Colspan(2)
+    @Help("Added to Claude Code's own system prompt on every turn. Optional.")
+    String appendSystemPrompt;
+
+    @HiddenInList
+    @Help("Let a Baton service (a flow) use this account on your behalf. Off: only you.")
+    boolean allowServiceCallers;
+
+    @Section("Background tasks")
+    @HiddenInList
+    @Help("A task (/task in the chat) still running after this is stopped. At most 1440 (24 h).")
+    int taskTimeoutMinutes = ClaudeCodeSettings.DEFAULT_TASK_TIMEOUT_MINUTES;
+
+    @HiddenInList
+    @Help("Told by email when a task ends. Needs the service's mail settings (BATON_SMTP_HOST).")
+    String notifyEmail;
+
+    @HiddenInList
+    @Help("Told by a POST when a task ends: a Slack incoming webhook, an ntfy topic, your own URL.")
+    String notifyUrl;
+
+    @Section("Remote Control, plugins and skills")
+    @HiddenInList
+    @Help("Keep a Remote Control session open, to watch and steer this Claude Code from claude.ai/code "
+            + "or the Claude app. Sign in once first: /login in the chat of an agent on this account.")
+    boolean remoteControl;
+
+    @Multiline
+    @HiddenInList
+    @Help("Plugin marketplaces, one per line: owner/repo, a git URL or a marketplace.json URL.")
+    String pluginMarketplaces;
+
+    @Multiline
+    @HiddenInList
+    @Help("Plugins to install, one per line, as name@marketplace. Installed before the next turn.")
+    String plugins;
+
+    @Multiline
+    @HiddenInList
+    @Colspan(2)
+    @Help("Git repositories of skills, one per line: each directory with a SKILL.md becomes a personal skill.")
+    String skills;
+
+    @Section("Status")
+    boolean enabled;
+
+    final CreateClaudeCodeAccountUseCase createUseCase;
+    final UpdateClaudeCodeAccountUseCase updateUseCase;
+    final ReplaceClaudeCodeSecretUseCase replaceSecretUseCase;
+
+    @Override
+    public String create(HttpRequest httpRequest) {
+        var created = createUseCase.handle(new CreateClaudeCodeAccountCommand(newId, name, owner,
+                description, settings()));
+        id = created;
+        storeTypedSecrets();
+        return created;
+    }
+
+    @Override
+    public void save(HttpRequest httpRequest) {
+        updateUseCase.handle(new UpdateClaudeCodeAccountCommand(id, name, owner, description,
+                settings(), enabled));
+        storeTypedSecrets();
+    }
+
+    @Toolbar
+    @Action(confirmationRequired = true,
+            confirmationTitle = "Remove the stored GitHub token?",
+            confirmationMessage = "Claude Code will no longer be able to clone private repositories or push.")
+    public Object removeGithubToken(HttpRequest httpRequest) {
+        replaceSecretUseCase.handle(new ReplaceClaudeCodeSecretCommand(id, Which.GITHUB_TOKEN, null));
+        githubTokenStatus = "missing";
+        return List.of(new Message("GitHub token removed"), new State(this));
+    }
+
+    @Override
+    public String id() {
+        return id;
+    }
+
+    @Override
+    public ClaudeCodeAccountViewModel load(ClaudeCodeAccountDto dto) {
+        id = dto.id();
+        newId = dto.id();
+        name = dto.name();
+        owner = dto.owner();
+        description = dto.description();
+        var s = dto.settings();
+        repositories = String.join("\n", s.repositories());
+        model = s.model();
+        permissionMode = s.permissionMode();
+        allowedTools = String.join("\n", s.allowedTools());
+        disallowedTools = String.join("\n", s.disallowedTools());
+        maxTurns = s.maxTurns();
+        timeoutMinutes = s.timeoutMinutes();
+        appendSystemPrompt = s.appendSystemPrompt();
+        allowServiceCallers = s.allowServiceCallers();
+        taskTimeoutMinutes = s.taskTimeoutMinutes();
+        notifyEmail = s.notifyEmail();
+        notifyUrl = s.notifyUrl();
+        remoteControl = s.remoteControl();
+        pluginMarketplaces = String.join("\n", s.pluginMarketplaces());
+        plugins = String.join("\n", s.plugins());
+        skills = String.join("\n", s.skills());
+        tokenStatus = dto.tokenSet() ? "set" : "missing";
+        githubTokenStatus = dto.githubTokenSet() ? "set" : "missing";
+        newToken = null;
+        newGithubToken = null;
+        enabled = dto.enabled();
+        return this;
+    }
+
+    /** Typed on purpose; an empty field keeps what is stored. */
+    private void storeTypedSecrets() {
+        if (newToken != null && !newToken.isBlank()) {
+            replaceSecretUseCase.handle(new ReplaceClaudeCodeSecretCommand(id, Which.TOKEN, newToken));
+            newToken = null;
+            tokenStatus = "set";
+        }
+        if (newGithubToken != null && !newGithubToken.isBlank()) {
+            replaceSecretUseCase.handle(new ReplaceClaudeCodeSecretCommand(id, Which.GITHUB_TOKEN,
+                    newGithubToken));
+            newGithubToken = null;
+            githubTokenStatus = "set";
+        }
+    }
+
+    private ClaudeCodeSettings settings() {
+        return new ClaudeCodeSettings(lines(repositories), model, permissionMode, lines(allowedTools),
+                lines(disallowedTools), maxTurns, timeoutMinutes, appendSystemPrompt,
+                allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
+                lines(pluginMarketplaces), lines(plugins), lines(skills));
+    }
+
+    static List<String> lines(String text) {
+        return text == null || text.isBlank() ? List.of()
+                : Arrays.stream(text.split("\\R")).map(String::trim).filter(l -> !l.isEmpty()).toList();
+    }
+
+    @Override
+    public String toString() {
+        return id != null ? name : "New Claude Code account";
+    }
+}

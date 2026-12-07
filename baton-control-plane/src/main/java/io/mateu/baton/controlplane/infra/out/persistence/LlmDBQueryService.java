@@ -59,7 +59,7 @@ public class LlmDBQueryService implements LlmQueryService {
         return new LlmDto(e.getId(), e.getName(), LlmProvider.valueOf(e.getProvider()),
                 e.getModel(), e.getBaseUrl(), e.getTemperature(), e.getMaxTokens(),
                 e.getCredential() != null && !e.getCredential().isBlank(),
-                e.isEnabled(), e.getCreated());
+                e.isEnabled(), e.getCreated(), e.workloadIdentity());
     }
 
     static LlmRow toRow(LlmEntity e) {
@@ -67,9 +67,11 @@ public class LlmDBQueryService implements LlmQueryService {
         // The domain's answer, not a second one computed here. This column used to say "usable"
         // about an entry the control plane refused to serve, because it read the credential and
         // never the provider — the console asserting the opposite of what the agent was told.
+        var workloadIdentity = e.workloadIdentity();
         var usability = LlmUsability.of(e.isEnabled(),
-                LlmProvider.valueOf(e.getProvider()), credentialSet);
+                LlmProvider.valueOf(e.getProvider()), credentialSet, workloadIdentity);
         return new LlmRow(e.getId(), e.getName(), e.getProvider(), e.getModel(),
-                credentialSet ? "set" : "missing", StatusBadge.of(usability.label()));
+                workloadIdentity != null ? "workload identity" : credentialSet ? "set" : "missing",
+                StatusBadge.of(usability.label()));
     }
 }

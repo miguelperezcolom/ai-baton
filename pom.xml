@@ -8,7 +8,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.1</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
@@ -38,23 +38,24 @@
         <module>baton-control-plane</module>
         <module>baton-agent</module>
         <module>baton-api-mcp</module>
+        <module>baton-claude-code</module>
     </modules>
 
     <properties>
         <java.version>21</java.version>
-        <spring-ai.version>2.0.1</spring-ai.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
         <mateu.version>3.0.13</mateu.version>
         <!-- Newer than Boot's: older Lombok does not run on a JDK 25+ javac. -->
-        <lombok.version>1.18.44</lombok.version>
+        <lombok.version>1.18.48</lombok.version>
         <nimbus-jose-jwt.version>10.5</nimbus-jose-jwt.version>
-        <json-schema-validator.version>3.0.1</json-schema-validator.version>
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <!-- The EventConductor release Baton is built against: the flow editor's graph component
              is taken from its engine jar. Keep it equal to EVENTCONDUCTOR_VERSION in deploy/compose. -->
         <eventconductor.version>2.42.1</eventconductor.version>
         <jgit.version>7.8.1.202611041320-r</jgit.version>
         <swagger-parser.version>2.1.33</swagger-parser.version>
         <!-- The MCP Java SDK Spring AI ${spring-ai.version} is built against. -->
-        <mcp.version>2.0.0</mcp.version>
+        <mcp.version>2.2.0</mcp.version>
     </properties>
 
     <dependencyManagement>

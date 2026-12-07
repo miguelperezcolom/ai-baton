@@ -3,6 +3,7 @@ package io.mateu.baton.controlplane.application.out.gitops;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.AgentManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.ApiMcpManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.BudgetManifest;
+import io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.FlowManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.LlmManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.McpManifest;
@@ -18,10 +19,20 @@ import java.util.List;
 public record DesiredCatalogue(List<LlmManifest> llms, List<McpManifest> mcps,
                                List<ApiMcpManifest> apiMcps, List<RagManifest> rags,
                                List<AgentManifest> agents, List<BudgetManifest> budgets,
-                               List<RouteManifest> routes, List<FlowManifest> flows) {
+                               List<RouteManifest> routes, List<FlowManifest> flows,
+                               List<ClaudeCodeAccountManifest> claudeCodeAccounts) {
 
     public DesiredCatalogue {
         flows = flows == null ? List.of() : flows;
+        claudeCodeAccounts = claudeCodeAccounts == null ? List.of() : claudeCodeAccounts;
+    }
+
+    /** Without Claude Code accounts: the shape before they were a catalogue. */
+    public DesiredCatalogue(List<LlmManifest> llms, List<McpManifest> mcps,
+                            List<ApiMcpManifest> apiMcps, List<RagManifest> rags,
+                            List<AgentManifest> agents, List<BudgetManifest> budgets,
+                            List<RouteManifest> routes, List<FlowManifest> flows) {
+        this(llms, mcps, apiMcps, rags, agents, budgets, routes, flows, List.of());
     }
 
     /** Without flows: the shape before flows were a catalogue. */
@@ -29,6 +40,6 @@ public record DesiredCatalogue(List<LlmManifest> llms, List<McpManifest> mcps,
                             List<ApiMcpManifest> apiMcps, List<RagManifest> rags,
                             List<AgentManifest> agents, List<BudgetManifest> budgets,
                             List<RouteManifest> routes) {
-        this(llms, mcps, apiMcps, rags, agents, budgets, routes, List.of());
+        this(llms, mcps, apiMcps, rags, agents, budgets, routes, List.of(), List.of());
     }
 }

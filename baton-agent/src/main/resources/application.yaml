@@ -87,6 +87,20 @@ baton:
     # Per call, including the other agent's whole turn.
     timeout-seconds: ${BATON_A2A_TIMEOUT_SECONDS:120}
     require-token: true
+  # Saved conversations (see STATEFUL-CHAT-PLAN.md). Without a database they are kept in memory:
+  # lost on a restart and not shared between replicas.
+  conversations:
+    database:
+      url: ${BATON_AGENT_DB_URL:}
+      username: ${BATON_AGENT_DB_USERNAME:}
+      password: ${BATON_AGENT_DB_PASSWORD:}
+      # Created if missing; empty: the user's default schema.
+      schema: ${BATON_AGENT_DB_SCHEMA:}
+      pool-size: ${BATON_AGENT_DB_POOL_SIZE:10}
+    # What the model is shown of a conversation: its last messages (a question and its answer are two).
+    history-messages: ${BATON_CONVERSATION_HISTORY_MESSAGES:20}
+    # Deleted this long after their last message.
+    retention-days: ${BATON_CONVERSATION_RETENTION_DAYS:180}
   llm:
     # One model call, the first token included. Generous for local models on a CPU.
     timeout: ${BATON_LLM_TIMEOUT:PT5M}
