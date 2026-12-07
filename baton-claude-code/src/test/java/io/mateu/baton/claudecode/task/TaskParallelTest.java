@@ -138,6 +138,41 @@ class TaskParallelTest {
     }
 
     @Test
+    void a_task_may_work_on_one_repository_of_the_account() throws Exception {
+        account = FakeClaude.account("anas", "ana", List.of("https://example.invalid/a.git",
+                "https://example.invalid/b.git"), null, 2);
+        for (var name : List.of("a", "b")) {
+            var repo = tmp.resolve("ws/anas/work").resolve(name);
+            Files.createDirectories(repo);
+            git(repo, "init", "--quiet");
+            Files.writeString(repo.resolve("f.txt"), name);
+            git(repo, "add", "f.txt");
+            git(repo, "commit", "--quiet", "-m", name);
+        }
+        var queue = queue(FakeClaude.where(tmp));
+        assertThatThrownBy(() -> queue.submit(account, origin, "x", null, null, null, null, "c"))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("not one of the repositories");
+
+        var task = queue.submit(account, origin, "go", null, null, null, null, "https://example.invalid/b.git");
+
+        assertThat(task.repository()).isEqualTo("b");
+        await(() -> queue.get("anas", task.id()).orElse(null), Task.State.DONE);
+        var tree = tmp.resolve("ws/anas/worktrees/" + task.id());
+        assertThat(tree.resolve("b/f.txt")).hasContent("b");
+        assertThat(tree.resolve("a")).doesNotExist();
+    }
+
+    static void git(Path dir, String... args) throws Exception {
+        var command = new java.util.ArrayList<>(List.of("git", "-c", "user.name=T", "-c", "user.email=t@t"));
+        command.addAll(List.of(args));
+        var p = new ProcessBuilder(command).directory(dir.toFile()).redirectErrorStream(true).start();
+        var out = new String(p.getInputStream().readAllBytes());
+        if (p.waitFor() != 0) {
+            throw new AssertionError(out);
+        }
+    }
+
+    @Test
     void a_cancel_that_races_the_start_wins() throws Exception {
         var queue = queue(FakeClaude.slow(tmp));
         for (int i = 0; i < 10; i++) {

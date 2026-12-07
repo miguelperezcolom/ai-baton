@@ -105,7 +105,7 @@ public final class Workspace {
     }
 
     /** {@code https://github.com/a/b.git} → {@code b}. */
-    static String directoryOf(String repository) {
+    public static String directoryOf(String repository) {
         var name = repository.replaceAll("/+$", "").replaceAll("\\.git$", "");
         name = name.substring(Math.max(name.lastIndexOf('/'), name.lastIndexOf(':')) + 1);
         return name.isBlank() || name.startsWith(".") ? "repository" : name.replaceAll("[^A-Za-z0-9._-]", "_");
@@ -173,11 +173,19 @@ public final class Workspace {
      *         the remote's latest
      */
     public List<String> prepareTask(Account account, String taskId) throws IOException {
+        return prepareTask(account, taskId, null);
+    }
+
+    /** As {@link #prepareTask(Account, String)}, with only {@code only} (a repository's directory) when not null. */
+    public List<String> prepareTask(Account account, String taskId, String only) throws IOException {
         var tree = taskTree(taskId);
         Files.createDirectories(tree);
         var problems = new ArrayList<String>();
         for (var repository : account.repositories()) {
             var name = directoryOf(repository);
+            if (only != null && !only.equals(name)) {
+                continue;
+            }
             var main = work.resolve(name);
             var target = tree.resolve(name);
             if (!Files.exists(main.resolve(".git")) || Files.exists(target)) {

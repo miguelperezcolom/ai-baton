@@ -140,6 +140,18 @@ public class TaskQueue {
      */
     public Task submit(Account account, Task.Origin origin, String message, String conversation, String systemPrompt,
                        String model, String effort) {
+        return submit(account, origin, message, conversation, systemPrompt, model, effort, null);
+    }
+
+    /**
+     * As above, on one repository of the account (its git URL or its directory name; null for all of
+     * them).
+     *
+     * @throws IllegalArgumentException also when the repository is not one of the account's
+     */
+    public Task submit(Account account, Task.Origin origin, String message, String conversation, String systemPrompt,
+                       String model, String effort, String repository) {
+        var only = repositoryOf(account, repository);
         var useModel = io.mateu.baton.claudecode.run.ClaudeOptions.model(model);
         var useEffort = io.mateu.baton.claudecode.run.ClaudeOptions.effort(effort);
         var waiting = store.list(account.id()).stream().filter(t -> t.state() == Task.State.QUEUED).count();
@@ -159,11 +171,29 @@ public class TaskQueue {
                     origin, task.owner(), null, null, null, false, null, null, 0, null, null, useModel, useEffort,
                     false);
         }
+        task = task.on(only);
         store.save(task);
-        log.info("Claude Code task {} queued: account={} caller={} promptChars={} model={} effort={} worktree={}", id,
-                account.id(), origin.who(), message.length(), useModel, useEffort, task.worktree());
+        log.info("Claude Code task {} queued: account={} caller={} promptChars={} model={} effort={} worktree={} "
+                        + "repository={}", id, account.id(), origin.who(), message.length(), useModel, useEffort,
+                task.worktree(), only);
         enqueue(account.id(), id, account.maxConcurrentTasks());
         return task;
+    }
+
+    /** The directory of the account's repository named by its URL or its directory; null for none. */
+    static String repositoryOf(Account account, String repository) {
+        if (repository == null || repository.isBlank()) {
+            return null;
+        }
+        var asked = repository.strip();
+        for (var url : account.repositories()) {
+            var dir = io.mateu.baton.claudecode.run.Workspace.directoryOf(url);
+            if (url.equals(asked) || dir.equals(asked)) {
+                return dir;
+            }
+        }
+        throw new IllegalArgumentException("'" + asked + "' is not one of the repositories of Claude Code account '"
+                + account.id() + "'.");
     }
 
     /** The account's tasks, newest first, a running one as it is now. */
@@ -530,7 +560,8 @@ public class TaskQueue {
                 try {
                     end = runner.run(account, new TurnRunner.Turn(task.conversation(), task.prompt(),
                             task.systemPrompt(), task.origin().who(), account.taskTimeoutMinutes(), true,
-                            task.worktree() ? task.id() : null, task.model(), task.effort()), event -> {
+                            task.worktree() ? task.id() : null, task.model(), task.effort(),
+                            task.worktree() ? task.repository() : null), event -> {
                         if (event instanceof TurnEvent.Tool tool) {
                             synchronized (tools) {
                                 tools.add(tool.summary());
@@ -543,7 +574,7 @@ public class TaskQueue {
                             var reading = reader.read(signal);
                             if (reading != null) {
                                 live.computeIfPresent(id, (k, t) -> t.planned(reading.done(), reading.total(),
-                                        reading.step()));
+                                        reading.step(), reading.steps()));
                             }
                             if (reader.question() != null) {
                                 live.computeIfPresent(id, (k, t) -> t.asking(reader.question()));

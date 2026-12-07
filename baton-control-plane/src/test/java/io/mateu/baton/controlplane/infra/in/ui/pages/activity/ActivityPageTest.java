@@ -58,9 +58,12 @@ class ActivityPageTest {
     @Test
     void the_details_say_the_model_the_effort_and_the_branch() {
         var asked = new TaskView("x", "anas", "ana", "RUNNING", "t", null, null, null, 1, null, 0, List.of(), null,
-                null, null, null, null, false, null, 1, null, List.of(), "sonnet", "high", "baton/task-x");
+                null, 1, 3, null, false, null, 1, null, List.of(), "sonnet", "high", "baton/task-x", "shop",
+                List.of("Read", "Fix <it>", "Test"));
         assertThat(ActivityPage.detailsHtml(asked)).contains("Model <code>sonnet</code> · effort <code>high</code>")
-                .contains("branch <code>baton/task-x</code>");
+                .contains("branch <code>baton/task-x</code>").contains("repository <code>shop</code>")
+                // A checklist: done, current, to do; the names escaped.
+                .contains("<li>✅ <span style=\"opacity:.7\">Read</span></li><li>▶ <b>Fix &lt;it&gt;</b></li><li>◻ Test</li>");
         assertThat(ActivityPage.detailsHtml(task("y", "DONE", null, null, false, "Old")))
                 .contains("Model <code>account's</code> · effort <code>account's</code> · in the account's work tree");
     }
@@ -98,6 +101,50 @@ class ActivityPageTest {
         assertThatThrownBy(() -> client.cancel("../x", "t1", "Bearer a")).hasMessage("Choose a task first.");
         client.activity(true, "Bearer ana-token");
         assertThat(sent.getLast().uri().getQuery()).isEqualTo("all=true");
+    }
+
+    @Test
+    void the_client_asks_for_a_task_as_the_chat_does_with_the_persons_token() throws Exception {
+        var sent = new ArrayList<HttpRequest>();
+        var bodies = new ArrayList<String>();
+        var client = new ClaudeCodeActivityClient("http://cc:8120", request -> {
+            sent.add(request);
+            var sub = new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+                public void onSubscribe(java.util.concurrent.Flow.Subscription s) { s.request(Long.MAX_VALUE); }
+                public void onNext(java.nio.ByteBuffer b) {
+                    bodies.add(java.nio.charset.StandardCharsets.UTF_8.decode(b).toString());
+                }
+                public void onError(Throwable t) { }
+                public void onComplete() { }
+            };
+            request.bodyPublisher().orElseThrow().subscribe(sub);
+            return response(202, "{\"id\":\"t9\",\"account\":\"anas\",\"state\":\"QUEUED\",\"title\":\"Fix\","
+                    + "\"ahead\":0,\"branch\":\"baton/task-t9\",\"model\":\"sonnet\"}");
+        });
+        var queued = client.submit("anas", "Fix the build", "https://github.com/a/shop.git", " sonnet ", "high",
+                "Bearer ana-token");
+        assertThat(queued.branch()).isEqualTo("baton/task-t9");
+        assertThat(ActivityPage.key(queued)).isEqualTo("anas/t9");
+        assertThat(sent.getLast().method()).isEqualTo("POST");
+        assertThat(sent.getLast().uri().getPath()).isEqualTo("/accounts/anas/tasks");
+        assertThat(sent.getLast().headers().firstValue("Authorization")).contains("Bearer ana-token");
+        assertThat(String.join("", bodies)).isEqualTo("{\"message\":\"Fix the build\",\"repository\":"
+                + "\"https://github.com/a/shop.git\",\"model\":\"sonnet\",\"effort\":\"high\"}");
+        assertThatThrownBy(() -> client.submit("../x", "m", null, null, null, "Bearer a"))
+                .hasMessage("Choose an account first.");
+    }
+
+    @Test
+    void the_new_task_form_offers_only_the_persons_own_usable_accounts() {
+        var settings = io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeSettings.defaults();
+        var mine = new io.mateu.baton.controlplane.application.out.query.dto.ClaudeCodeAccountDto("anas", "Ana",
+                "ana", null, settings, true, false, true, null);
+        var disabled = new io.mateu.baton.controlplane.application.out.query.dto.ClaudeCodeAccountDto("old", "Old",
+                "ana", null, settings, true, false, false, null);
+        var bobs = new io.mateu.baton.controlplane.application.out.query.dto.ClaudeCodeAccountDto("bobs", "Bob",
+                "bob", null, settings, true, false, true, null);
+        assertThat(ActivityNewTaskOptions.owned(List.of(mine, disabled, bobs), "ana")).containsExactly(mine);
+        assertThat(ActivityNewTaskOptions.owned(List.of(mine, bobs), null)).isEmpty();
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.mateu.baton.controlplane.infra.in.ui.pages.activity;
 
+import io.mateu.baton.controlplane.application.out.query.ClaudeCodeAccountQueryService;
 import io.mateu.baton.controlplane.infra.out.claudecode.ClaudeCodeActivityClient;
 import io.mateu.baton.controlplane.infra.out.claudecode.ClaudeCodeActivityClient.TaskView;
 import io.mateu.uidl.annotations.Action;
@@ -58,12 +59,17 @@ import java.util.function.Supplier;
         timeoutMillis = ActivityPage.REFRESH_MILLIS, background = true)
 @Trigger(type = TriggerType.OnValueChange, actionId = "refresh", propertyName = "allAgents")
 @Trigger(type = TriggerType.OnValueChange, actionId = "load", propertyName = "task")
+@Trigger(type = TriggerType.OnValueChange, actionId = "accountChosen", propertyName = "newAccount")
 public class ActivityPage {
 
     static final int REFRESH_MILLIS = 5_000;
     static final int RESULT_SHOWN = 4_000;
 
     final ClaudeCodeActivityClient client;
+    final ClaudeCodeAccountQueryService accounts;
+
+    /** The effort a new task may ask for; empty for the account's. */
+    public enum Effort { low, medium, high, xhigh, max }
 
     /** Whether the person may see everyone's: says baton-claude-code. */
     @Hidden
@@ -99,6 +105,31 @@ public class ActivityPage {
             + "\"Carry on where you left off.\").")
     String message;
 
+    @Section("New task")
+    @io.mateu.uidl.annotations.Lookup(search = ActivityNewTaskOptions.class, label = ActivityNewTaskOptions.class)
+    @Label("Account")
+    @Help("One of your Claude Code accounts.")
+    String newAccount;
+
+    @io.mateu.uidl.annotations.Lookup(search = ActivityNewTaskOptions.class, label = ActivityNewTaskOptions.class)
+    @Label("Repository")
+    @Help("The one repository it works on, in a worktree of its own on branch baton/task-<id>. Empty: all of "
+            + "the account's.")
+    String newRepository;
+
+    @Label("Model")
+    @Help("opus, sonnet, haiku, fable or a full model id. Starts as the account's.")
+    String newModel;
+
+    @Label("Effort")
+    @Help("Starts as the account's; empty for Claude Code's default.")
+    Effort newEffort;
+
+    @Stereotype(FieldStereotype.textarea)
+    @Colspan(2)
+    @Label("What to do")
+    String newMessage;
+
     @Toolbar
     @Action(idempotent = true, background = true)
     public Object refresh(HttpRequest request) {
@@ -133,6 +164,46 @@ public class ActivityPage {
             details = "<p>" + esc(e.getMessage()) + "</p>";
         }
         return new State(this);
+    }
+
+    /** An account was chosen: its model and effort, and its repository when it has only one. */
+    @Action(idempotent = true)
+    public Object accountChosen(HttpRequest request) {
+        var account = newAccount == null ? null
+                : accounts.all().stream().filter(a -> a.id().equals(newAccount)).findFirst().orElse(null);
+        if (account != null) {
+            var s = account.settings();
+            newModel = s.model();
+            newEffort = s.effort() == null ? null : Effort.valueOf(s.effort());
+            newRepository = s.repositories().size() == 1 ? s.repositories().getFirst() : null;
+        }
+        return new State(this);
+    }
+
+    /** Queues the task as {@code /task} does, then shows it. */
+    @Toolbar
+    @Action
+    public Object newTask(HttpRequest request) {
+        if (newAccount == null || newAccount.isBlank()) {
+            return List.of(error("Choose the account first."));
+        }
+        if (newMessage == null || newMessage.isBlank()) {
+            return List.of(error("Say what to do."));
+        }
+        try {
+            var queued = client.submit(newAccount, newMessage.strip(), newRepository, newModel,
+                    newEffort == null ? null : newEffort.name(), bearer(request));
+            newMessage = null;
+            allAgents = false;
+            task = key(queued);
+            refresh(request);
+            task = key(queued);
+            load(request);
+            return List.of(new Message("Queued task " + queued.id() + ahead(queued)
+                    + (queued.branch() == null ? "." : ", on branch " + queued.branch() + ".")), new State(this));
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            return List.of(error(e.getMessage()));
+        }
     }
 
     @Toolbar
@@ -339,7 +410,9 @@ public class ActivityPage {
                 .append(t.effort() == null ? "account's" : esc(t.effort())).append("</code>")
                 .append(t.branch() == null ? " · in the account's work tree"
                         : " · branch <code>" + esc(t.branch()) + "</code>")
+                .append(t.repository() == null ? "" : " · repository <code>" + esc(t.repository()) + "</code>")
                 .append("</small></p>");
+        out.append(checklist(t));
         if (t.step() != null) {
             out.append("<p style=\"margin:0 0 4px 0\"><b>Step:</b> ").append(esc(t.step())).append("</p>");
         }
@@ -374,6 +447,27 @@ public class ActivityPage {
             out.append("</ul>");
         }
         return out.toString();
+    }
+
+    /** The plan's steps, when the task named them: done, the current one, still to do. */
+    static String checklist(TaskView t) {
+        if (t.steps() == null || t.steps().isEmpty()) {
+            return "";
+        }
+        int done = t.done() == null ? 0 : t.done();
+        var going = "RUNNING".equals(t.state()) || "PAUSED".equals(t.state());
+        var out = new StringBuilder("<ul style=\"list-style:none; padding-left:0; margin:0 0 8px 0\">");
+        for (int i = 0; i < t.steps().size(); i++) {
+            var name = esc(t.steps().get(i));
+            if (i < done) {
+                out.append("<li>✅ <span style=\"opacity:.7\">").append(name).append("</span></li>");
+            } else if (i == done && going) {
+                out.append("<li>▶ <b>").append(name).append("</b></li>");
+            } else {
+                out.append("<li>◻ ").append(name).append("</li>");
+            }
+        }
+        return out.append("</ul>").toString();
     }
 
     static String elapsed(long seconds) {

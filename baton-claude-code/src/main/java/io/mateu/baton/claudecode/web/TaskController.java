@@ -26,8 +26,10 @@ import java.util.Optional;
  * theirs; asking for a task and answering one stay the owner's.
  *
  * <ul>
- *   <li>{@code POST /tasks} {@code {"message", "model"?, "effort"?, "conversation"?, "systemPrompt"?, "agentId"?,
- *       "llmId"?, "llmModel"?}} queues one and answers at once (202) with it and how many are ahead.
+ *   <li>{@code POST /tasks} {@code {"message", "model"?, "effort"?, "repository"?, "conversation"?, "systemPrompt"?,
+ *       "agentId"?, "llmId"?, "llmModel"?}} queues one and answers at once (202) with it and how many are ahead.
+ *       {@code repository} (one of the account's, by URL or directory) limits its work tree to that one.
+ *       The owner's alone (or a service's, when the account allows it): never an activity administrator's.
  *       {@code model} and {@code effort} are Claude Code's ({@code --model}, {@code --effort}) for this
  *       task, the account's when absent; an unknown effort or a model that is not an alias or a model
  *       id is refused with 400. {@code llmId}/{@code llmModel} only say what usage is counted against;</li>
@@ -66,11 +68,16 @@ public class TaskController {
      *                 {@code llmModel}, {@code model} is read so, as it was meant.
      */
     public record TaskRequest(String message, String conversation, String systemPrompt, String agentId,
-                              String llmId, String model, String effort, String llmModel) {
+                              String llmId, String model, String effort, String llmModel, String repository) {
 
         public TaskRequest(String message, String conversation, String systemPrompt, String agentId, String llmId,
                            String model) {
-            this(message, conversation, systemPrompt, agentId, llmId, model, null, null);
+            this(message, conversation, systemPrompt, agentId, llmId, model, null, null, null);
+        }
+
+        public TaskRequest(String message, String conversation, String systemPrompt, String agentId, String llmId,
+                           String model, String effort, String llmModel) {
+            this(message, conversation, systemPrompt, agentId, llmId, model, effort, llmModel, null);
         }
 
         boolean legacy() {
@@ -102,7 +109,8 @@ public class TaskController {
                            Instant created, Instant started, Instant ended, long seconds, String progress,
                            int toolsUsed, List<String> lastTools, String result, Integer ahead, Integer done,
                            Integer total, String step, boolean needsInput, String question, int runs,
-                           Double costUsd, List<Task.Action> history, String model, String effort, String branch) {
+                           Double costUsd, List<Task.Action> history, String model, String effort, String branch,
+                           String repository, List<String> steps) {
 
         public static TaskView of(Task t, boolean withResult, Integer ahead) {
             var tools = t.tools();
@@ -111,7 +119,7 @@ public class TaskController {
                     tools.subList(Math.max(0, tools.size() - 10), tools.size()),
                     withResult ? t.result() : null, ahead, t.done(), t.total(), t.step(), t.needsInput(),
                     t.question(), t.runs(), t.totalCostUsd(), withResult ? t.history() : null, t.model(),
-                    t.effort(), t.branch());
+                    t.effort(), t.branch(), t.repository(), t.steps());
         }
     }
 
@@ -131,7 +139,7 @@ public class TaskController {
                 request.agentId(), request.llmId(), request.usageModel());
         try {
             var task = queue.submit(allowed.account(), origin, request.message(), request.conversation(),
-                    request.systemPrompt(), request.claudeModel(), request.effort());
+                    request.systemPrompt(), request.claudeModel(), request.effort(), request.repository());
             return ResponseEntity.accepted().body(TaskView.of(task, false, queue.ahead(accountId, task)));
         } catch (TaskQueue.FullException e) {
             return TurnController.refuse(HttpStatus.TOO_MANY_REQUESTS, e.getMessage()).problem();

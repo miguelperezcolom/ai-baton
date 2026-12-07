@@ -36,13 +36,17 @@ import java.util.List;
  * @param worktree     whether it runs in a work tree of its own ({@code worktrees/{id}}, on branch
  *                     {@code baton/task-{id}}); false for tasks from before that, which run in the
  *                     account's work tree, where their conversation is
+ * @param repository   the one repository of the account it works on (its directory in the work
+ *                     tree); null for all of them
+ * @param steps        the names of the steps of its plan, as it last reported them; empty when it
+ *                     did not name them (then only {@code done}/{@code total} are known)
  */
 public record Task(String id, String account, String conversation, String title, String message,
                    String systemPrompt, State state, Instant created, Instant started, Instant ended,
                    String progress, List<String> tools, String result, TurnEvent.Usage usage, Double costUsd,
                    Origin origin, String owner, Integer done, Integer total, String step, boolean needsInput,
                    String question, String followUp, int runs, Double totalCostUsd, List<Action> history,
-                   String model, String effort, boolean worktree) {
+                   String model, String effort, boolean worktree, String repository, List<String> steps) {
 
     public enum State {
         QUEUED, RUNNING, PAUSED, DONE, FAILED, CANCELLED, INTERRUPTED;
@@ -79,6 +83,31 @@ public record Task(String id, String account, String conversation, String title,
         tools = tools == null ? List.of() : List.copyOf(tools);
         usage = usage == null ? TurnEvent.Usage.none() : usage;
         history = history == null ? List.of() : List.copyOf(history);
+        steps = steps == null ? List.of() : List.copyOf(steps);
+    }
+
+    /** Before a task said the names of its steps. */
+    public Task(String id, String account, String conversation, String title, String message,
+                String systemPrompt, State state, Instant created, Instant started, Instant ended,
+                String progress, List<String> tools, String result, TurnEvent.Usage usage, Double costUsd,
+                Origin origin, String owner, Integer done, Integer total, String step, boolean needsInput,
+                String question, String followUp, int runs, Double totalCostUsd, List<Action> history,
+                String model, String effort, boolean worktree, String repository) {
+        this(id, account, conversation, title, message, systemPrompt, state, created, started, ended, progress,
+                tools, result, usage, costUsd, origin, owner, done, total, step, needsInput, question, followUp,
+                runs, totalCostUsd, history, model, effort, worktree, repository, null);
+    }
+
+    /** Before a task could be given one repository. */
+    public Task(String id, String account, String conversation, String title, String message,
+                String systemPrompt, State state, Instant created, Instant started, Instant ended,
+                String progress, List<String> tools, String result, TurnEvent.Usage usage, Double costUsd,
+                Origin origin, String owner, Integer done, Integer total, String step, boolean needsInput,
+                String question, String followUp, int runs, Double totalCostUsd, List<Action> history,
+                String model, String effort, boolean worktree) {
+        this(id, account, conversation, title, message, systemPrompt, state, created, started, ended, progress,
+                tools, result, usage, costUsd, origin, owner, done, total, step, needsInput, question, followUp,
+                runs, totalCostUsd, history, model, effort, worktree, null);
     }
 
     /** As it was before task work trees, model and effort. */
@@ -115,7 +144,14 @@ public record Task(String id, String account, String conversation, String title,
     Task isolated(String withModel, String withEffort) {
         return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
                 progress, tools, result, usage, costUsd, origin, owner, done, total, step, needsInput, question,
-                followUp, runs, totalCostUsd, history, withModel, withEffort, true);
+                followUp, runs, totalCostUsd, history, withModel, withEffort, true, repository);
+    }
+
+    /** On that one repository of the account (its directory), or on all of them (null). */
+    Task on(String repositoryDirectory) {
+        return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
+                progress, tools, result, usage, costUsd, origin, owner, done, total, step, needsInput, question,
+                followUp, runs, totalCostUsd, history, model, effort, worktree, repositoryDirectory, steps);
     }
 
     /** Since it first started, until it ended (or now). */
@@ -142,25 +178,32 @@ public record Task(String id, String account, String conversation, String title,
     Task running(Instant at) {
         return new Task(id, account, conversation, title, message, systemPrompt, State.RUNNING, created,
                 started != null ? started : at, null, "Starting…", tools, result, usage, costUsd, origin, owner,
-                done, total, step, false, null, followUp, runs + 1, totalCostUsd, history, model, effort, worktree);
+                done, total, step, false, null, followUp, runs + 1, totalCostUsd, history, model, effort, worktree,
+                repository);
     }
 
     Task progressing(String now, List<String> toolsSoFar) {
         return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
                 now, toolsSoFar, result, usage, costUsd, origin, owner, done, total, step, needsInput, question,
-                followUp, runs, totalCostUsd, history, model, effort, worktree);
+                followUp, runs, totalCostUsd, history, model, effort, worktree, repository, steps);
     }
 
-    Task planned(Integer stepsDone, Integer steps, String now) {
+    /**
+     * @param named the steps' names when the report gave them; null keeps the ones known, as long as
+     *              the plan still has as many steps
+     */
+    Task planned(Integer stepsDone, Integer stepCount, String now, List<String> named) {
+        var plan = named != null && !named.isEmpty() ? named
+                : stepCount != null && stepCount == this.steps.size() ? this.steps : List.<String>of();
         return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
-                progress, tools, result, usage, costUsd, origin, owner, stepsDone, steps, now, needsInput,
-                question, followUp, runs, totalCostUsd, history, model, effort, worktree);
+                progress, tools, result, usage, costUsd, origin, owner, stepsDone, stepCount, now, needsInput,
+                question, followUp, runs, totalCostUsd, history, model, effort, worktree, repository, plan);
     }
 
     Task asking(String q) {
         return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
                 progress, tools, result, usage, costUsd, origin, owner, done, total, step, needsInput, q,
-                followUp, runs, totalCostUsd, history, model, effort, worktree);
+                followUp, runs, totalCostUsd, history, model, effort, worktree, repository, steps);
     }
 
     Task ended(State end, String text, TurnEvent.Usage used, Double cost, Instant at) {
@@ -169,7 +212,7 @@ public record Task(String id, String account, String conversation, String title,
         var q = end == State.DONE ? (question != null ? question : QuestionDetector.question(text)) : null;
         return new Task(id, account, conversation, title, message, systemPrompt, end, created, started, at, null,
                 tools, text, used, cost, origin, owner, end == State.DONE && total != null ? total : done, total,
-                step, q != null, q, null, runs, spent, history, model, effort, worktree);
+                step, q != null, q, null, runs, spent, history, model, effort, worktree, repository, steps);
     }
 
     /** Stopped at a safe point, its conversation kept: it waits to be resumed. */
@@ -177,14 +220,14 @@ public record Task(String id, String account, String conversation, String title,
         var spent = plus(totalCostUsd, cost);
         return new Task(id, account, conversation, title, message, systemPrompt, State.PAUSED, created, started,
                 null, why, tools, result, used, cost, origin, owner, done, total, step, false, null, followUp, runs,
-                spent, history, model, effort, worktree);
+                spent, history, model, effort, worktree, repository, steps);
     }
 
     /** Back in the queue, to continue the same conversation with {@code next}. */
     Task requeued(String next) {
         return new Task(id, account, conversation, title, message, systemPrompt, State.QUEUED, created, started,
                 null, null, tools, result, usage, costUsd, origin, owner, done, total, step, false, null, next, runs,
-                totalCostUsd, history, model, effort, worktree);
+                totalCostUsd, history, model, effort, worktree, repository, steps);
     }
 
     Task with(Action action) {
@@ -192,12 +235,12 @@ public record Task(String id, String account, String conversation, String title,
         all.add(action);
         return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
                 progress, tools, result, usage, costUsd, origin, owner, done, total, step, needsInput, question,
-                followUp, runs, totalCostUsd, all, model, effort, worktree);
+                followUp, runs, totalCostUsd, all, model, effort, worktree, repository, steps);
     }
 
     Task ownedBy(String who) {
         return new Task(id, account, conversation, title, message, systemPrompt, state, created, started, ended,
                 progress, tools, result, usage, costUsd, origin, who, done, total, step, needsInput, question,
-                followUp, runs, totalCostUsd, history, model, effort, worktree);
+                followUp, runs, totalCostUsd, history, model, effort, worktree, repository, steps);
     }
 }

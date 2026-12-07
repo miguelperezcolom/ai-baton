@@ -31,7 +31,8 @@ public class ClaudeCodeActivityClient {
                            String started, String ended, long seconds, String progress, int toolsUsed,
                            List<String> lastTools, String result, Integer ahead, Integer done, Integer total,
                            String step, boolean needsInput, String question, int runs, Double costUsd,
-                           List<Action> history, String model, String effort, String branch) {
+                           List<Action> history, String model, String effort, String branch, String repository,
+                           List<String> steps) {
 
         /** With the account's model and effort, in its work tree. */
         public TaskView(String id, String account, String owner, String state, String title, String created,
@@ -40,7 +41,8 @@ public class ClaudeCodeActivityClient {
                         String step, boolean needsInput, String question, int runs, Double costUsd,
                         List<Action> history) {
             this(id, account, owner, state, title, created, started, ended, seconds, progress, toolsUsed, lastTools,
-                    result, ahead, done, total, step, needsInput, question, runs, costUsd, history, null, null, null);
+                    result, ahead, done, total, step, needsInput, question, runs, costUsd, history, null, null, null,
+                    null, null);
         }
     }
 
@@ -109,6 +111,30 @@ public class ClaudeCodeActivityClient {
 
     public TaskView answer(String account, String id, String answer, String bearer) {
         return read(call("POST", path(account, id) + "/answer", Map.of("message", answer == null ? "" : answer),
+                bearer), TaskView.class);
+    }
+
+    /**
+     * Asks for a task, as {@code /task} in the chat does: {@code POST /accounts/{account}/tasks}, with
+     * the person's own token, so baton-claude-code checks they own the account.
+     */
+    public TaskView submit(String account, String message, String repository, String model, String effort,
+                           String bearer) {
+        if (account == null || !account.matches("[A-Za-z0-9._-]+")) {
+            throw new RefusedException("Choose an account first.");
+        }
+        var body = new java.util.LinkedHashMap<String, Object>();
+        body.put("message", message);
+        if (repository != null && !repository.isBlank()) {
+            body.put("repository", repository);
+        }
+        if (model != null && !model.isBlank()) {
+            body.put("model", model.strip());
+        }
+        if (effort != null && !effort.isBlank()) {
+            body.put("effort", effort);
+        }
+        return read(call("POST", "/accounts/" + URLEncoder.encode(account, StandardCharsets.UTF_8) + "/tasks", body,
                 bearer), TaskView.class);
     }
 
