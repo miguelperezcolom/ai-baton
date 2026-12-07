@@ -194,6 +194,8 @@ class TaskActivityTest {
         assertThatThrownBy(() -> slow.resume("anas", second.id(), null, ana))
                 .isInstanceOf(TaskQueue.ConflictException.class);
         slow.cancel("anas", first.id());
+        // Let the queue record the stop before the temporary folder is deleted.
+        await(() -> slow.get("anas", first.id()).orElse(null), Task.State.CANCELLED);
     }
 
     @Test
