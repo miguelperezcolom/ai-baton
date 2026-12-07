@@ -97,6 +97,10 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
     private WorkflowAgentConfig.Llm model(LlmManifest m) {
         if (!enabled(m.enabled()) || m.provider() == null || !m.provider().isApiKeyBased()
                 || m.model() == null || m.model().isBlank()) throw new IllegalArgumentException("Model dependency is unavailable");
+        // Workflow agents run in EventConductor, which is handed a key; it has no platform token
+        // of its own to exchange under a federation rule.
+        if (m.workloadIdentity() != null) throw new IllegalArgumentException(
+                "Model uses workload identity, which workflow agents do not support yet");
         // Only credentials may come from the protected live store. All capabilities, prompts,
         // URLs, sampling, and model names always come from this exact fetched GitOps publication.
         var key = m.credentialEnv() == null || m.credentialEnv().isBlank() ? null : credentials.resolve(m.credentialEnv());

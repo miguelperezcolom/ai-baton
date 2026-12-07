@@ -1,0 +1,7 @@
+kind: budget
+id: assistant-daily
+name: Assistant, per day
+scope: AGENT
+subject: assistant
+period: DAY
+limitTokens: 5000

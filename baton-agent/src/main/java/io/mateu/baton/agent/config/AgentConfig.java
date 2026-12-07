@@ -26,7 +26,34 @@ public record AgentConfig(
         List<Peer> peers,
         Guardrails guardrails,
         List<String> warnings,
-        ClaudeCode claudeCode) {
+        ClaudeCode claudeCode,
+        java.util.Map<String, Object> state,
+        Integer historyMessages) {
+
+    /** Stateless, with the runtime's history window. */
+    public AgentConfig(String agentId, String agentName, String agentDescription, String systemPrompt,
+                       Llm llm, List<Mcp> mcps, List<Rag> rags, List<Peer> peers, Guardrails guardrails,
+                       List<String> warnings, ClaudeCode claudeCode) {
+        this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails, warnings,
+                claudeCode, null, null);
+    }
+
+    /**
+     * The declared state, read; empty for a stateless agent, a Claude Code one, or a declaration this
+     * runtime cannot read (the control plane checked it, so that means a version mismatch, logged).
+     */
+    public io.mateu.baton.commons.state.StateDefinition stateDefinition() {
+        if (state == null || state.isEmpty() || claudeCode != null) {
+            return io.mateu.baton.commons.state.StateDefinition.empty();
+        }
+        try {
+            return io.mateu.baton.commons.state.StateDefinition.parse(state);
+        } catch (IllegalArgumentException e) {
+            org.slf4j.LoggerFactory.getLogger(AgentConfig.class)
+                    .warn("Agent {}: its state is not offered: {}", agentId, e.getMessage());
+            return io.mateu.baton.commons.state.StateDefinition.empty();
+        }
+    }
 
     /** Without Claude Code: an agent that calls its model, as every agent was before. */
     public AgentConfig(String agentId, String agentName, String agentDescription, String systemPrompt,
@@ -45,8 +72,28 @@ public record AgentConfig(
                              boolean allowServiceCallers, String url) {
     }
 
+    /**
+     * {@code workloadIdentity} is set when the model is paid for with Anthropic's workload identity
+     * federation; then {@code apiKey} is null and the agent exchanges its own platform token.
+     */
     public record Llm(String id, String name, String provider, String model, String baseUrl,
-                      Double temperature, Integer maxTokens, String apiKey) {
+                      Double temperature, Integer maxTokens, String apiKey,
+                      WorkloadIdentity workloadIdentity) {
+
+        public Llm(String id, String name, String provider, String model, String baseUrl,
+                   Double temperature, Integer maxTokens, String apiKey) {
+            this(id, name, provider, model, baseUrl, temperature, maxTokens, apiKey, null);
+        }
+
+        public boolean usesWorkloadIdentity() {
+            return workloadIdentity != null;
+        }
+    }
+
+    /** Which Anthropic federation rule to exchange this agent's platform token against. */
+    public record WorkloadIdentity(String organizationId, String federationRuleId,
+                                   String serviceAccountId, String workspaceId,
+                                   String identityTokenFile) {
     }
 
     /**

@@ -67,6 +67,8 @@ public class CreateAgentUseCase {
                 ids(command.peerAgentIds(), AgentId::new), command.description());
         agent.runOn(accountId);
         agent.defineOutputSchema(command.outputSchema());
+        agent.defineState(command.state());
+        agent.keepHistory(command.historyMessages());
         repository.save(agent);
         return id.value();
     }

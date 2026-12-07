@@ -38,6 +38,8 @@ public class UpdateAgentUseCase {
                 command.description(), new Enabled(command.enabled()));
         agent.runOn(accountId);
         agent.defineOutputSchema(command.outputSchema());
+        agent.defineState(command.state());
+        agent.keepHistory(command.historyMessages());
         repository.save(agent);
     }
 }

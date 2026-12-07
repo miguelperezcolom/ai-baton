@@ -49,6 +49,10 @@ public class AgentEntity {
     String description;
     @Column(columnDefinition = "text")
     String outputSchema;
+    /** The declared state, as JSON; null for none. */
+    @Column(columnDefinition = "text")
+    String stateDefinition;
+    Integer historyMessages;
     boolean enabled;
     LocalDateTime created;
 }

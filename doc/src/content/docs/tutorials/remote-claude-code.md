@@ -75,10 +75,19 @@ For something long, make it a task: it keeps going after you close the chat, or 
 /task Update every dependency of your-repo to its latest version, fix what breaks, and open a pull request
 ```
 
-The answer is the task's id. Later, from anywhere, `/tasks` shows what it is doing, and
-`/tasks <id>` shows its answer once it has finished. To be told when it ends, set the account's
-**Notify webhook**. For example, `https://ntfy.sh/<a-topic-of-yours>` sends a push to the ntfy
-app on your phone. Alternatively, set **Notify email** if the service has mail settings.
+The answer is the task's id. Later, from anywhere, `/tasks` shows how far along it is (a bar, once
+Claude Code has told it its plan) and what it is doing, and `/tasks <id>` shows its answer once it
+has finished. The console's **Activity** page shows the same, refreshing itself: open it to watch.
+
+To be told when it ends, set the account's **Notify webhook**. For example,
+`https://ntfy.sh/<a-topic-of-yours>` sends a push to the ntfy app on your phone. Alternatively,
+set **Notify email** if the service has mail settings.
+
+Need to stop it for a while, say to use the work tree yourself? `/pause <id>` stops it at its next
+safe point, keeping its conversation, and `/resume <id>` carries it on where it left off; add an
+instruction to steer it: `/resume <id> skip the Spring Boot upgrade`. When a task cannot go on
+without you, it ends with a question, marked **needs you** (and notified): `/answer <id> yes, go
+ahead` continues it. The [Agent activity](/guides/agent-activity/) guide has the details.
 
 ## 8. Watch it from your phone
 

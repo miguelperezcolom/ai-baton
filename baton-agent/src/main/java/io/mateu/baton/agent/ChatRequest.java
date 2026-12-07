@@ -20,6 +20,8 @@ import java.util.Map;
  * @param context     What Mateu's chat sends of the screen the user is on ({@code url}, the screen's
  *                    title, its state); only {@code url} is read, as the route the user is on when
  *                    {@code currentRoute} is not sent.
+ * @param conversationId The saved conversation the message continues, or null to start one. The
+ *                    answer says which conversation it went to (see {@code Conversations}).
  */
 public record ChatRequest(
         String message,
@@ -27,11 +29,24 @@ public record ChatRequest(
         List<MenuEntry> menuContext,
         String currentRoute,
         String locale,
-        Map<String, Object> context
+        Map<String, Object> context,
+        String conversationId,
+        /** True to start a new conversation; without it and without a conversationId, the tab's goes on. */
+        Boolean newConversation
 ) {
+    public ChatRequest(String message, String sessionId, List<MenuEntry> menuContext, String currentRoute,
+                       String locale, Map<String, Object> context, String conversationId) {
+        this(message, sessionId, menuContext, currentRoute, locale, context, conversationId, null);
+    }
+
     public ChatRequest(String message, String sessionId, List<MenuEntry> menuContext,
                        String currentRoute, String locale) {
-        this(message, sessionId, menuContext, currentRoute, locale, null);
+        this(message, sessionId, menuContext, currentRoute, locale, null, null, null);
+    }
+
+    public ChatRequest(String message, String sessionId, List<MenuEntry> menuContext,
+                       String currentRoute, String locale, Map<String, Object> context) {
+        this(message, sessionId, menuContext, currentRoute, locale, context, null, null);
     }
 
     /** The route (with its query) the user is looking at, or null when the client says nothing. */

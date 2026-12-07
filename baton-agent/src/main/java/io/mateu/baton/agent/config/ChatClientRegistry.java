@@ -86,7 +86,11 @@ public class ChatClientRegistry {
                     + llm.provider() + " model. This service calls ANTHROPIC, OPENAI and "
                     + "OPENAI_COMPATIBLE ones.");
         }
-        if (llm.apiKey() == null || llm.apiKey().isBlank()) {
+        if (llm.usesWorkloadIdentity() && !"ANTHROPIC".equals(llm.provider())) {
+            throw new UnsupportedProviderException("Agent's LLM '" + llm.name() + "' uses workload "
+                    + "identity, which only Anthropic models support.");
+        }
+        if (!llm.usesWorkloadIdentity() && (llm.apiKey() == null || llm.apiKey().isBlank())) {
             // The control plane refuses to serve an LLM with no credential, so reaching this means
             // the two disagree — worth an explicit message rather than a 401 from the provider.
             throw new UnsupportedProviderException("Agent's LLM '" + llm.name()
@@ -100,11 +104,11 @@ public class ChatClientRegistry {
                     + "' is OPENAI_COMPATIBLE but names no base URL. That is the address of the "
                     + "server to call; without it there is nothing to be compatible with.");
         }
-        var cacheKey = llm.provider() + "|" + (llm.baseUrl() == null ? "" : llm.baseUrl())
-                + "|" + llm.apiKey();
+        var cacheKey = cacheKey(llm);
         return clients.computeIfAbsent(cacheKey, k -> {
             if ("ANTHROPIC".equals(llm.provider())) {
-                log.info("Building a chat client for LLM {} (ANTHROPIC)", llm.name());
+                log.info("Building a chat client for LLM {} (ANTHROPIC{})", llm.name(),
+                        llm.usesWorkloadIdentity() ? ", workload identity" : "");
                 return anthropic(llm);
             }
             // The effective URL, not the one in the catalogue: they differ when the entry carries
@@ -119,10 +123,8 @@ public class ChatClientRegistry {
     public org.springframework.ai.chat.model.ChatModel modelFor(AgentConfig.Llm llm) {
         // Reuse exactly the chat validation and options, without entering ChatClient's tool loop.
         forLlm(llm);
-        var key = llm.provider() + "|" + llm.baseUrl() + "|" + llm.apiKey();
-        return models.computeIfAbsent(key, ignored -> "ANTHROPIC".equals(llm.provider())
-                ? AnthropicChatModel.builder().options(anthropicOptions(llm).build())
-                    .observationRegistry(observationRegistry).build()
+        return models.computeIfAbsent(cacheKey(llm), ignored -> "ANTHROPIC".equals(llm.provider())
+                ? anthropicModel(llm)
                 : OpenAiChatModel.builder().options(openAiOptions(llm).build())
                     .observationRegistry(observationRegistry).build());
     }
@@ -131,10 +133,38 @@ public class ChatClientRegistry {
         // The registry twice, and both are needed: the model's is the gen_ai.client.operation
         // span and the token metrics; the client's is spring.ai.chat.client and — through the
         // ToolCallingManager it builds with it — one spring.ai.tool span per tool call.
-        return ChatClient.create(AnthropicChatModel.builder()
+        return ChatClient.create(anthropicModel(llm), observationRegistry);
+    }
+
+    private AnthropicChatModel anthropicModel(AgentConfig.Llm llm) {
+        var builder = AnthropicChatModel.builder()
                 .options(anthropicOptions(llm).build())
-                .observationRegistry(observationRegistry)
-                .build(), observationRegistry);
+                .observationRegistry(observationRegistry);
+        if (llm.usesWorkloadIdentity()) {
+            // Spring AI builds its clients from an API key; these carry a federation profile
+            // instead. The options still give the model, sampling and caching per request.
+            var clients = AnthropicWorkloadIdentityClients.build(llm, ANTHROPIC_TIMEOUT, observationRegistry);
+            builder.anthropicClient(clients.sync()).anthropicClientAsync(clients.async());
+        }
+        return builder.build();
+    }
+
+    /** Spring AI's own default for the Anthropic clients it builds, kept for the ones built here. */
+    private static final java.time.Duration ANTHROPIC_TIMEOUT = java.time.Duration.ofSeconds(60);
+
+    /**
+     * What makes two entries need different clients: where they call and what they pay with. A
+     * rotated key or a different federation rule is a new client; a different model is not.
+     */
+    private static String cacheKey(AgentConfig.Llm llm) {
+        var base = llm.provider() + "|" + (llm.baseUrl() == null ? "" : llm.baseUrl()) + "|";
+        if (llm.usesWorkloadIdentity()) {
+            var wif = llm.workloadIdentity();
+            return base + "wif|" + wif.organizationId() + "|" + wif.federationRuleId() + "|"
+                    + wif.serviceAccountId() + "|" + wif.workspaceId() + "|"
+                    + AnthropicWorkloadIdentityClients.tokenFile(wif);
+        }
+        return base + llm.apiKey();
     }
 
     /**
@@ -187,7 +217,9 @@ public class ChatClientRegistry {
         builder.cacheOptions(AnthropicCacheOptions.builder()
                 .strategy(AnthropicCacheStrategy.SYSTEM_AND_TOOLS)
                 .build());
-        builder.apiKey(llm.apiKey());
+        if (!llm.usesWorkloadIdentity()) {
+            builder.apiKey(llm.apiKey());
+        }
         builder.model(llm.model());
         if (!isBlank(llm.baseUrl())) {
             builder.baseUrl(llm.baseUrl());

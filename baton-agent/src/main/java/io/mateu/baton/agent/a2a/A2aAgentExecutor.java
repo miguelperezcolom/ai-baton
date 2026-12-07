@@ -97,6 +97,17 @@ public class A2aAgentExecutor implements A2aServer.Executor {
     private io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    /** Saved conversations and state for A2A contexts; without them, the session store of old. */
+    private io.mateu.baton.agent.conversation.Conversations conversations;
+    private io.mateu.baton.agent.conversation.AgentStates states;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setConversations(io.mateu.baton.agent.conversation.Conversations conversations,
+                                 io.mateu.baton.agent.conversation.AgentStates states) {
+        this.conversations = conversations;
+        this.states = states;
+    }
+
     public void setClaudeCodeTasks(io.mateu.baton.agent.claudecode.ClaudeCodeTasks claudeCodeTasks) {
         this.claudeCodeTasks = claudeCodeTasks;
     }
@@ -130,6 +141,19 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                 var tools = new ArrayList<ToolCallback>(List.of(mcp.getCallbacks()));
                 tools.addAll(ragTools.toolsFor(config.rags()));
                 tools.addAll(peers);
+                // A call in a context is a conversation of its caller, with history and state that last.
+                // A guardrail's call (no delegation) and a call without a context are not kept.
+                io.mateu.baton.agent.conversation.Conversation conversation = null;
+                if (conversations != null && contextId != null && !contextId.isBlank() && !hop.noDelegation()) {
+                    conversation = conversations.openContext(contextId, jwtIdentityReader.read(authorization),
+                            config.agentId(), config.agentName(), message).conversation();
+                }
+                var stateDefinition = conversation == null || states == null
+                        ? io.mateu.baton.commons.state.StateDefinition.empty() : config.stateDefinition();
+                if (!stateDefinition.isEmpty()) {
+                    tools.add(new io.mateu.baton.agent.conversation.StateTool(states, conversation, stateDefinition,
+                            io.mateu.baton.agent.ToolProgressListener.NONE, null));
+                }
                 PromptObservations.tagTools(observation, tools.size(), mcp.expectedServers(),
                         mcp.connectedServers());
 
@@ -143,8 +167,18 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                     system.append("\n\n").append(peerContext);
                 }
                 system.append("\n\n").append(A2A_NOTE);
+                system.append("\n\n").append(io.mateu.baton.agent.Today.line());
+                if (!stateDefinition.isEmpty()) {
+                    system.append("\n\n").append(io.mateu.baton.agent.conversation.StateTool.prompt(stateDefinition,
+                            states.snapshot(conversation, stateDefinition)));
+                }
 
-                var history = conversationStore.getHistory(sessionId);
+                var history = conversation != null
+                        ? conversations.history(conversation, config.historyMessages())
+                        : conversationStore.getHistory(sessionId);
+                if (conversation != null) {
+                    conversations.ask(conversation, message);
+                }
                 var toolArray = tools.toArray(new ToolCallback[0]);
                 var turn = media.isEmpty()
                         ? agentTurn.call(config, system.toString(), history, message, toolArray)
@@ -157,7 +191,12 @@ public class A2aAgentExecutor implements A2aServer.Executor {
                 var content = guarded
                         ? checked(GuardrailRunner.Side.OUTPUT, observation, config, answer, authorization, hop)
                         : answer;
-                conversationStore.addExchange(sessionId, message, content);
+                if (conversation != null) {
+                    conversations.answer(conversation, content, turn.inputTokens(), turn.outputTokens(),
+                            turn.totalTokens());
+                } else {
+                    conversationStore.addExchange(sessionId, message, content);
+                }
                 log.info("A2A answer from {}: {} chars, tokens={}/{}/{}", config.agentId(), content.length(),
                         turn.inputTokens(), turn.outputTokens(), turn.totalTokens());
                 prompts.tagResponse(observation, content);

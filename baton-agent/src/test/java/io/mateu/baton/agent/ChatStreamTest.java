@@ -74,10 +74,14 @@ class ChatStreamTest {
         }
     };
 
+    /** What the model was last shown of the conversation. */
+    volatile List<Message> lastHistory;
+
     final AgentTurn turn = new AgentTurn(new ChatClientRegistry(OBS)) {
         @Override
         public Flux<ChatResponse> stream(AgentConfig config, String systemPrompt, List<Message> history,
                                          String userMessage, ToolCallback[] tools) {
+            lastHistory = history;
             return Flux.defer(() -> model.apply(tools));
         }
     };
@@ -155,6 +159,34 @@ class ChatStreamTest {
         var sb = new StringBuilder();
         events(data, "agent-delta").forEach(n -> sb.append(n.path("detail").path("text").asText()));
         return sb.toString();
+    }
+
+    @Test
+    void theConversationIsSaidFirstAndTheNextMessageContinuesIt() {
+        model = tools -> Flux.just(text("Which dates?"), usage(10, 5));
+        var session = "tab-" + System.nanoTime();
+        var first = controller.stream(new ChatRequest("A hotel in Palma", session, null, null, null), "Bearer t")
+                .filter(e -> e.data() != null).map(e -> String.valueOf(e.data())).collectList()
+                .block(Duration.ofSeconds(10));
+        var said = events(first, "conversation");
+        assertEquals(1, said.size(), first.toString());
+        var id = said.getFirst().path("detail").path("id").asText();
+        assertTrue(said.getFirst().path("detail").path("started").asBoolean());
+        assertEquals("A hotel in Palma", said.getFirst().path("detail").path("title").asText());
+        assertEquals("front-agent", said.getFirst().path("detail").path("agentId").asText());
+        assertTrue(lastHistory.isEmpty());
+
+        model = tools -> Flux.just(text("Noted."), usage(1, 1));
+        var second = controller.stream(new ChatRequest("From the 3rd", session, null, null, null, null, id), "Bearer t")
+                .filter(e -> e.data() != null).map(e -> String.valueOf(e.data())).collectList()
+                .block(Duration.ofSeconds(10));
+        var again = events(second, "conversation").getFirst().path("detail");
+        assertEquals(id, again.path("id").asText());
+        assertFalse(again.path("started").asBoolean());
+        assertEquals(List.of(new org.springframework.ai.chat.messages.UserMessage("A hotel in Palma"),
+                new AssistantMessage("Which dates?")), lastHistory);
+        // The usage at the end is the conversation's: both turns.
+        assertEquals(17, json(second.get(second.size() - 2)).path("totalTokens").asInt(), second.toString());
     }
 
     @Test

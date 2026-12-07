@@ -37,6 +37,21 @@ credentialEnv: ANTHROPIC_API_KEY
 enabled: true
 ```
 
+The same model paid for with [Anthropic workload identity](/catalogues/models/#anthropic-workload-identity)
+instead of a key:
+
+```yaml
+kind: llm
+id: claude
+provider: ANTHROPIC
+model: claude-sonnet-5-5
+workloadIdentity:
+  organizationId: 5f0c3a52-8a51-4a43-9d0e-6a1d2f6b9c11
+  federationRuleId: fdrl_...
+  workspaceId: wrkspc_...           # when the rule covers more than one workspace
+  identityTokenFile: /var/run/secrets/anthropic/token   # the default
+```
+
 ## Baton GitOps mcp example
 
 ```yaml
@@ -139,6 +154,26 @@ systemPrompt: |
   You help the support team. Use the tools; when one fails, say which and what it answered.
 enabled: true
 ```
+
+An agent may also declare its `state` (typed fields it keeps per conversation or per user) and
+`historyMessages` (how many of a conversation's last messages the model is shown):
+
+```yaml
+kind: agent
+id: booking-assistant
+name: Booking assistant
+llm: claude
+systemPrompt: |
+  You help guests book a stay. Keep the booking in your state as you learn it.
+historyMessages: 30
+state:
+  destination: {type: string, description: City or hotel the guest wants}
+  checkIn:     {type: date}
+  nights:      {type: integer, min: 1, max: 30}
+  language:    {type: string, scope: user, description: The guest's preferred language}
+```
+
+See [Conversations and state](/guides/conversations-and-state/#declaring-state).
 
 An agent may also have an `outputSchema` (a JSON Schema object), which publishes it to
 EventConductor workflows. See [EventConductor](/guides/eventconductor/).

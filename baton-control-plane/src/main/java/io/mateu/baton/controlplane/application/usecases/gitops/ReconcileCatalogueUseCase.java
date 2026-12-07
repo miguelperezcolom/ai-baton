@@ -262,13 +262,14 @@ public class ReconcileCatalogueUseCase {
             var name = orId(m.name(), m.id());
             if (exists) {
                 updateLlm.handle(new UpdateLlmCommand(m.id(), name, m.provider(), m.model(),
-                        m.baseUrl(), m.temperature(), m.maxTokens(), enabled(m.enabled())));
+                        m.baseUrl(), m.temperature(), m.maxTokens(), enabled(m.enabled()),
+                        m.workloadIdentity()));
             } else {
                 createLlm.handle(new CreateLlmCommand(m.id(), name, m.provider(), m.model(),
-                        m.baseUrl(), m.temperature(), m.maxTokens(), null));
+                        m.baseUrl(), m.temperature(), m.maxTokens(), null, m.workloadIdentity()));
                 if (!enabled(m.enabled())) {
                     updateLlm.handle(new UpdateLlmCommand(m.id(), name, m.provider(), m.model(),
-                            m.baseUrl(), m.temperature(), m.maxTokens(), false));
+                            m.baseUrl(), m.temperature(), m.maxTokens(), false, m.workloadIdentity()));
                 }
             }
             resolveCredential(m);
@@ -443,13 +444,16 @@ public class ReconcileCatalogueUseCase {
             var peerIds = m.peers() == null ? List.<String>of() : m.peers();
             if (exists) {
                 updateAgent.handle(new UpdateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                        mcpIds, ragIds, peerIds, m.description(), enabled(m.enabled()), m.outputSchema(), m.claudeCode()));
+                        mcpIds, ragIds, peerIds, m.description(), enabled(m.enabled()), m.outputSchema(), m.claudeCode(), m.state(),
+                        m.historyMessages()));
             } else {
                 createAgent.handle(new CreateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                        mcpIds, ragIds, peerIds, m.description(), m.outputSchema(), m.claudeCode()));
+                        mcpIds, ragIds, peerIds, m.description(), m.outputSchema(), m.claudeCode(), m.state(),
+                        m.historyMessages()));
                 if (!enabled(m.enabled())) {
                     updateAgent.handle(new UpdateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                            mcpIds, ragIds, peerIds, m.description(), false, m.outputSchema(), m.claudeCode()));
+                            mcpIds, ragIds, peerIds, m.description(), false, m.outputSchema(), m.claudeCode(), m.state(),
+                            m.historyMessages()));
                 }
             }
         });

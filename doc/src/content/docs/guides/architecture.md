@@ -106,14 +106,19 @@ model, runs the output guardrails and reports the token usage to the control pla
 single `data:` payload:
 
 - `{"event":"agent-status","detail":{"phase":"resolving|guardrails|connecting|thinking","text":"..."}}`
+- `{"event":"conversation","detail":{"id","title","agentId","agentName","started"}}`: the saved
+  conversation the message went to, once the agent is known.
+- `{"event":"state","detail":{"fields":[…],"values":{…}}}`: the agent's state, for agents that
+  declare one, at the start of the turn and after each change.
 - `{"event":"agent-tool","detail":{"name":"...","server":"...","kind":"mcp|rag|a2a","phase":"start|end","ms":N}}`
 - `{"event":"agent-delta","detail":{"text":"..."}}`: a piece of the answer. Not sent when the
   route has output guardrails: the answer is sent only after they checked it.
-- `{"inputTokens":N,"outputTokens":M,"totalTokens":T}`: the session's usage, once, at the end.
+- `{"inputTokens":N,"outputTokens":M,"totalTokens":T}`: the conversation's usage so far, once, at the end.
 - the final answer as plain text, last.
 
-A failure is `{"event":"agent-error","detail":{"message":"..."}}`. The conversation history is kept
-in memory per `sessionId` (the last 5 exchanges, for 30 minutes since last use).
+A failure is `{"event":"agent-error","detail":{"message":"..."}}`. The request may name a
+`conversationId`; the conversation is saved on the server and the model is shown its last messages.
+See [Conversations and state](/guides/conversations-and-state/).
 
 ## Where to go next
 
