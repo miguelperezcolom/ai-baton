@@ -20,6 +20,7 @@ need the `baton-admin` role (see [Security](/guides/security/)).
 | **APIs as MCP** | REST and SOAP APIs whose operations Baton serves as tools. |
 | **RAG sources** | Vector store collections. **Ingest text** fills one; **Try a query** searches it. |
 | **Budgets** | Token caps per agent, model, user or tenant. |
+| **Activity** | Your agents' background work ([Claude Code tasks](/guides/agent-activity/)): a progress bar each, the ones that need you first; pause, resume, answer, cancel. |
 | **Workflow executions** | The durable worker's runs of EventConductor `AGENT` steps. |
 | Chat (speech bubble) | Talk to the agent that the routes pick for you. |
 

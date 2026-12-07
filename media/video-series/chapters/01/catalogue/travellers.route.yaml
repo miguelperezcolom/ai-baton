@@ -1,0 +1,6 @@
+kind: route
+id: travellers
+name: Travellers
+priority: 10
+role: traveller
+targetAgent: travel-agent

@@ -49,14 +49,22 @@ public class TurnController {
     private final TurnRunner runner;
     private final TokenVerifier tokens;
     private final String serviceAccountPrefix;
+    private final String activityAdminRole;
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public TurnController(AccountClient accounts, TurnRunner runner, TokenVerifier tokens,
-                          @Value("${baton.claude-code.service-account-prefix:service-account-}") String serviceAccountPrefix) {
+                          @Value("${baton.claude-code.service-account-prefix:service-account-}") String serviceAccountPrefix,
+                          @Value("${baton.claude-code.activity-admin-role:baton-activity-admin}") String activityAdminRole) {
         this.accounts = accounts;
         this.runner = runner;
         this.tokens = tokens;
         this.serviceAccountPrefix = serviceAccountPrefix;
+        this.activityAdminRole = activityAdminRole;
+    }
+
+    public TurnController(AccountClient accounts, TurnRunner runner, TokenVerifier tokens, String serviceAccountPrefix) {
+        this(accounts, runner, tokens, serviceAccountPrefix, "baton-activity-admin");
     }
 
     public record TurnRequest(String conversation, String message, String systemPrompt) {
@@ -150,7 +158,19 @@ public class TurnController {
                 : ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Problem("Nothing is running in that conversation."));
     }
 
-    record Allowed(Account account, Caller caller, ResponseEntity<Problem> problem) {
+    /**
+     * @param admin the caller is not the account's owner (nor its service) but an activity
+     *              administrator, let in for what administrators may do
+     */
+    record Allowed(Account account, Caller caller, ResponseEntity<Problem> problem, boolean admin) {
+
+        Allowed(Account account, Caller caller, ResponseEntity<Problem> problem) {
+            this(account, caller, problem, false);
+        }
+
+        String who() {
+            return caller.username() != null ? caller.username() : caller.subject();
+        }
     }
 
     Allowed authorize(String accountId, String authorization, TurnRequest request) {
@@ -165,6 +185,33 @@ public class TurnController {
 
     /** The caller, verified, and the account, which must be theirs (or a service's, if allowed). */
     Allowed authorize(String accountId, String authorization) {
+        return authorize(accountId, authorization, false);
+    }
+
+    /** The activity administrators' role: they see and pause, resume or cancel everyone's tasks. */
+    String activityAdminRole() {
+        return activityAdminRole;
+    }
+
+    /** The caller, verified, with no account: or why not. */
+    Allowed identify(String authorization) {
+        if (!tokens.configured()) {
+            return refuse(HttpStatus.SERVICE_UNAVAILABLE, "baton-claude-code cannot verify tokens "
+                    + "(BATON_OIDC_JWKS_URI is not set), so it shows nothing.");
+        }
+        try {
+            return new Allowed(null, tokens.verify(authorization), null);
+        } catch (TokenVerifier.InvalidTokenException e) {
+            return refuse(HttpStatus.UNAUTHORIZED, "A valid bearer token is required.");
+        }
+    }
+
+    /**
+     * As {@link #authorize(String, String)}; and with {@code adminMay}, an activity administrator
+     * who is not the owner is let in too ({@link Allowed#admin()}). Only for what support may do
+     * to someone else's tasks: look, pause, resume, cancel; never to run anything in their name.
+     */
+    Allowed authorize(String accountId, String authorization, boolean adminMay) {
         if (!tokens.configured()) {
             return refuse(HttpStatus.SERVICE_UNAVAILABLE, "baton-claude-code cannot verify tokens "
                     + "(BATON_OIDC_JWKS_URI is not set), so it runs nothing.");
@@ -183,6 +230,9 @@ public class TurnController {
         }
         var service = caller.username() != null && caller.username().startsWith(serviceAccountPrefix);
         if (!account.mayBeUsedBy(caller.username(), caller.subject(), service)) {
+            if (adminMay && !service && caller.hasRole(activityAdminRole)) {
+                return new Allowed(account, caller, null, true);
+            }
             log.warn("Claude Code account {} refused to {} ({}): not its owner", accountId,
                     caller.username(), caller.subject());
             return refuse(HttpStatus.FORBIDDEN, "This is " + account.owner()
@@ -202,7 +252,7 @@ public class TurnController {
     }
 
     private static void send(SseEmitter emitter, AtomicBoolean open, TurnEvent event, Runnable gone) {
-        if (!open.get()) {
+        if (!open.get() || event instanceof TurnEvent.Signal) {
             return;
         }
         try {

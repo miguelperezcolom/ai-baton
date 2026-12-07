@@ -1,0 +1,8 @@
+kind: agent
+id: travel-agent
+name: Travel assistant
+llm: default-llm
+description: Answers questions about the company travel policy.
+systemPrompt: |
+  You answer questions about the company travel policy.
+  If the policy does not say, say so.

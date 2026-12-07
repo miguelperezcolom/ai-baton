@@ -58,7 +58,7 @@ USER app
 VOLUME ["/workspaces"]
 ENTRYPOINT ["java", "-jar", "app.jar"]
 
-FROM eclipse-temurin:21-jre-alpine AS runtime
+FROM eclipse-temurin:25-jre-alpine AS runtime
 ARG MODULE
 RUN addgroup -S app && adduser -S -G app -u 10001 app
 WORKDIR /opt/app

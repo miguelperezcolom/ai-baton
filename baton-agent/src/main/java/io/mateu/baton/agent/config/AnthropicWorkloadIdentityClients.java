@@ -111,6 +111,11 @@ final class AnthropicWorkloadIdentityClients {
                 .observationRegistry(observationRegistry)
                 .build();
         backend.applyCredentials(http, options);
+        if (!isBlank(baseUrl)) {
+            // Since anthropic-java 3.x the token exchange goes to the client options' base URL,
+            // not the profile's: without this a gateway entry would exchange at api.anthropic.com.
+            options.baseUrl(baseUrl);
+        }
         return options.httpClient(http).build();
     }
 

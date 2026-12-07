@@ -70,6 +70,11 @@ public class BatonConsole {
     @Label("Claude Code accounts")
     io.mateu.baton.controlplane.infra.in.ui.pages.claudecode.ClaudeCodeAccountCrudOrchestrator claudeCodeAccounts;
 
+    /** What your agents (Claude Code tasks) are doing: progress, pause, resume, answer. */
+    @Menu
+    @Label("Activity")
+    io.mateu.baton.controlplane.infra.in.ui.pages.activity.ActivityPage activity;
+
     @Menu
     @Label("RAG sources")
     RagCrudOrchestrator ragSources;

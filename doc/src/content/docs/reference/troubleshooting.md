@@ -37,7 +37,13 @@ description: "Common problems running Baton, what causes them and how to fix the
 | A task stays queued | The account's tasks run one after another; `/tasks` shows which one is running. When the account is at `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT`, a task waits for a free slot. |
 | `/remote on` says it needs a sign-in, or `/remote` shows *failed* | Remote Control needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not the token: `/login`, open the address, then `/login <code>` with the whole code, `#` included. *Failed* shows its last lines; `/remote on` tries again. |
 | A plugin or skill is missing | `/extensions` installs them now and lists what failed. A plugin is `name@marketplace` with the marketplace's own name (`anthropics/claude-code` is `claude-code-plugins`), and its marketplace must be listed too. A private skills repository needs the account's GitHub token. |
-| A task is marked interrupted | `baton-claude-code` restarted while it ran. Its session is kept: ask again in the chat to continue. |
+| A task is marked interrupted | `baton-claude-code` restarted while it ran. Its session is kept: `/resume <id>` (or **Resume** in Activity) continues it. |
+| A task's bar never moves, or stays indeterminate | The task has not reported a plan. Claude Code is asked to call `report_progress`, but a short task may finish without it. If it never does, check that the CLI reaches `BATON_CLAUDE_CODE_TASK_TOOLS_URL` (the service's own port, from inside its container). |
+| "Pausing at the next safe point…" for a long time | A tool is at work (a build, a test run) and the pause waits for it, at most `BATON_CLAUDE_CODE_TASK_PAUSE_WAIT` (2 min). Cancel stops it at once. |
+| Pause or resume answers 409 | The task is not in a state for it: only a waiting or running task can be paused, only a paused or interrupted one resumed, and only one marked *needs you* answered. |
+| Activity is empty though tasks run | It shows the tasks of the accounts you own, matched by the token's `preferred_username` or `sub` against the account's `owner`. Tasks asked through someone else's account are theirs. |
+| **All agents** is missing, or answers 403 | It needs `baton-activity-admin`; `baton-admin` is not enough. In a realm imported before this role existed, add it in Keycloak and give it to whoever does support. |
+| An administrator cannot answer a task | On purpose: an answer speaks for the owner in their own Claude Code. Pause, resume or cancel it, or ask the owner. |
 | A private repository is not cloned | Set the account's GitHub token, and check the service's log: a clone that fails is reported in the first answer, not retried until the next turn. |
 
 ## APIs as MCP
