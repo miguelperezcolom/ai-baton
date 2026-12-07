@@ -1,0 +1,415 @@
+package io.mateu.baton.controlplane.infra.in.ui.pages.activity;
+
+import io.mateu.baton.controlplane.infra.out.claudecode.ClaudeCodeActivityClient;
+import io.mateu.baton.controlplane.infra.out.claudecode.ClaudeCodeActivityClient.TaskView;
+import io.mateu.uidl.annotations.Action;
+import io.mateu.uidl.annotations.Colspan;
+import io.mateu.uidl.annotations.Help;
+import io.mateu.uidl.annotations.Hidden;
+import io.mateu.uidl.annotations.Label;
+import io.mateu.uidl.annotations.ReadOnly;
+import io.mateu.uidl.annotations.Section;
+import io.mateu.uidl.annotations.Stereotype;
+import io.mateu.uidl.annotations.Title;
+import io.mateu.uidl.annotations.Toolbar;
+import io.mateu.uidl.annotations.Trigger;
+import io.mateu.uidl.annotations.TriggerType;
+import io.mateu.uidl.data.FieldStereotype;
+import io.mateu.uidl.data.Message;
+import io.mateu.uidl.data.NotificationVariant;
+import io.mateu.uidl.data.Option;
+import io.mateu.uidl.data.State;
+import io.mateu.uidl.interfaces.HttpRequest;
+import io.mateu.uidl.interfaces.OptionsSupplier;
+import lombok.RequiredArgsConstructor;
+import org.springframework.context.annotation.Scope;
+import org.springframework.stereotype.Service;
+
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
+
+/**
+ * Agent activity: the background tasks of the person's own Claude Code accounts, how far along
+ * each is and what it is doing, and Pause / Resume / Answer / Cancel. Modelled on a dashboard: one
+ * summary row per task with its progress bar, the ones that need you first and highlighted, and
+ * the chosen task's details below.
+ *
+ * <p><b>Whose.</b> Everything is read and done in baton-claude-code with the signed-in person's own
+ * token ({@link ClaudeCodeActivityClient}), which is where the rule is enforced: their own
+ * accounts' tasks; everyone's ("All agents") only for activity administrators, and then the
+ * toggle shows.
+ *
+ * <p><b>Refresh.</b> The page reads again every {@value #REFRESH_MILLIS} ms as a silent background
+ * action (Mateu's self-rescheduling {@code OnSuccess} trigger); a refresh never fails, so the
+ * chain is never broken: a problem is shown in the summary instead.
+ *
+ * <p><b>Why HTML for the bars.</b> Mateu's {@code ProgressBar} is a component with a fixed place in
+ * the page; this list grows and shrinks with every refresh, which only a field's value can do. So
+ * the summary is a read-only HTML field (sanitised by Mateu) with the browser's own
+ * {@code <progress>}, which also draws the indeterminate bar of a task running without a plan.
+ */
+@Service
+@Scope("prototype")
+@RequiredArgsConstructor
+@Title("Agent activity")
+@Trigger(type = TriggerType.OnLoad, actionId = "refresh")
+@Trigger(type = TriggerType.OnSuccess, actionId = "refresh", calledActionId = "refresh",
+        timeoutMillis = ActivityPage.REFRESH_MILLIS, background = true)
+@Trigger(type = TriggerType.OnValueChange, actionId = "refresh", propertyName = "allAgents")
+@Trigger(type = TriggerType.OnValueChange, actionId = "load", propertyName = "task")
+public class ActivityPage implements OptionsSupplier {
+
+    static final int REFRESH_MILLIS = 5_000;
+    static final int RESULT_SHOWN = 4_000;
+
+    final ClaudeCodeActivityClient client;
+
+    /** Whether the person may see everyone's: says baton-claude-code. */
+    @Hidden
+    boolean admin;
+
+    @Hidden("!state.admin")
+    @Stereotype(FieldStereotype.toggle)
+    @Label("All agents")
+    @Help("Everyone's tasks, grouped by owner and account (activity administrators only). You may "
+            + "pause, resume and cancel them; each is recorded in the task as yours. Answering stays the owner's.")
+    boolean allAgents;
+
+    @ReadOnly
+    @Stereotype(FieldStereotype.html)
+    @Colspan(2)
+    @Label("")
+    String summary;
+
+    @Section("Details")
+    @Stereotype(FieldStereotype.select)
+    @Help("The task to look at and act on. The ones that need you come first.")
+    String task;
+
+    @ReadOnly
+    @Stereotype(FieldStereotype.html)
+    @Colspan(2)
+    @Label("")
+    String details;
+
+    @Stereotype(FieldStereotype.textarea)
+    @Colspan(2)
+    @Help("Answer: what to tell a task that needs you. Resume: an instruction (optional; empty means "
+            + "\"Carry on where you left off.\").")
+    String message;
+
+    @Toolbar
+    @Action(idempotent = true, background = true)
+    public Object refresh(HttpRequest request) {
+        try {
+            var activity = client.activity(allAgents, bearer(request));
+            admin = activity.admin();
+            if (!admin) {
+                allAgents = false;
+            }
+            var tasks = ordered(activity.tasks());
+            summary = summaryHtml(tasks, allAgents);
+            if (task == null || tasks.stream().noneMatch(t -> key(t).equals(task))) {
+                task = tasks.isEmpty() ? null : key(tasks.getFirst());
+            }
+            details = task == null ? "" : detailsHtml(client.task(account(task), id(task), bearer(request)));
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            if (allAgents) {
+                allAgents = false;
+            }
+            summary = "<p style=\"color: var(--lumo-error-text-color)\">" + esc(e.getMessage()) + "</p>";
+            details = "";
+        }
+        return new State(this);
+    }
+
+    /** Another task was chosen: its details. */
+    @Action(idempotent = true)
+    public Object load(HttpRequest request) {
+        try {
+            details = task == null ? "" : detailsHtml(client.task(account(task), id(task), bearer(request)));
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            details = "<p>" + esc(e.getMessage()) + "</p>";
+        }
+        return new State(this);
+    }
+
+    @Toolbar
+    @Action
+    public Object pause(HttpRequest request) {
+        return act(request, () -> client.pause(account(task), id(task), bearer(request)), t ->
+                "PAUSED".equals(t.state()) ? "Paused before it started." : "Pausing at its next safe point…");
+    }
+
+    @Toolbar
+    @Action
+    public Object resume(HttpRequest request) {
+        var instruction = message;
+        return act(request, () -> client.resume(account(task), id(task), instruction, bearer(request)),
+                t -> "Resumed: queued again" + ahead(t) + ".");
+    }
+
+    @Toolbar
+    @Action
+    public Object answer(HttpRequest request) {
+        if (message == null || message.isBlank()) {
+            return List.of(error("Write the answer in the message box first."));
+        }
+        var text = message;
+        return act(request, () -> client.answer(account(task), id(task), text, bearer(request)),
+                t -> "Answer sent: it carries on" + ahead(t) + ".");
+    }
+
+    @Toolbar
+    @Action(confirmationRequired = true, confirmationTitle = "Cancel this task?",
+            confirmationMessage = "A running task is stopped; a waiting or paused one never runs again.")
+    public Object cancel(HttpRequest request) {
+        return act(request, () -> client.cancel(account(task), id(task), bearer(request)),
+                t -> "CANCELLED".equals(t.state()) ? "Cancelled." : "Stopping it…");
+    }
+
+    private Object act(HttpRequest request, Supplier<TaskView> action,
+                       java.util.function.Function<TaskView, String> said) {
+        if (task == null) {
+            return List.of(error("Choose a task first."));
+        }
+        try {
+            var t = action.get();
+            message = null;
+            refresh(request);
+            return List.of(new Message(said.apply(t)), new State(this));
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            return List.of(error(e.getMessage()));
+        }
+    }
+
+    @Override
+    public List<Option> options(String fieldName, HttpRequest request) {
+        if (!"task".equals(fieldName)) {
+            return List.of();
+        }
+        try {
+            return ordered(client.activity(allAgents && admin, bearer(request)).tasks()).stream()
+                    .map(t -> new Option(key(t), (t.needsInput() ? "❓ " : "") + t.title() + " · " + t.id()
+                            + " · " + stateLabel(t) + (allAgents ? " · " + t.owner() : "")))
+                    .toList();
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            return List.of();
+        }
+    }
+
+    // ---- what is shown -------------------------------------------------------------------------
+
+    /** Needs you, then running, waiting, paused, then the ended ones; newest first within each. */
+    static List<TaskView> ordered(List<TaskView> tasks) {
+        return tasks.stream().sorted(Comparator.comparingInt(ActivityPage::rank)
+                .thenComparing(TaskView::created, Comparator.nullsLast(Comparator.reverseOrder()))).toList();
+    }
+
+    private static int rank(TaskView t) {
+        if (t.needsInput()) {
+            return 0;
+        }
+        return switch (t.state()) {
+            case "RUNNING" -> 1;
+            case "QUEUED" -> 2;
+            case "PAUSED", "INTERRUPTED" -> 3;
+            default -> 4;
+        };
+    }
+
+    static String summaryHtml(List<TaskView> tasks, boolean grouped) {
+        if (tasks.isEmpty()) {
+            return "<p>No tasks. Ask a Claude Code agent for one in the chat: <code>/task what to do</code>.</p>";
+        }
+        var out = new StringBuilder();
+        var needYou = tasks.stream().filter(TaskView::needsInput).count();
+        var running = tasks.stream().filter(t -> "RUNNING".equals(t.state())).count();
+        out.append("<p style=\"margin:0 0 8px 0\"><b>").append(running).append(" running</b>")
+                .append(needYou > 0 ? " · <b style=\"color: var(--lumo-warning-text-color, #b26b00)\">" + needYou
+                        + " need" + (needYou == 1 ? "s" : "") + " you</b>" : "")
+                .append(" · ").append(tasks.size()).append(" in all</p>");
+        if (!grouped) {
+            rows(out, tasks, false);
+            return out.toString();
+        }
+        var groups = new LinkedHashMap<String, List<TaskView>>();
+        tasks.stream().sorted(Comparator.comparing((TaskView t) -> String.valueOf(t.owner()))
+                        .thenComparing(TaskView::account))
+                .forEach(t -> groups.computeIfAbsent((t.owner() == null ? "(owner unknown)" : t.owner())
+                        + " — " + t.account(), k -> new java.util.ArrayList<>()).add(t));
+        groups.forEach((group, items) -> {
+            out.append("<h4 style=\"margin:12px 0 4px 0\">").append(esc(group)).append("</h4>");
+            rows(out, ordered(items), true);
+        });
+        return out.toString();
+    }
+
+    private static void rows(StringBuilder out, List<TaskView> tasks, boolean grouped) {
+        out.append("<div style=\"display:grid; gap:4px\">");
+        for (var t : tasks) {
+            var highlight = t.needsInput()
+                    ? "background: var(--lumo-warning-color-10pct, #fff4e0); border-left: 4px solid var(--lumo-warning-color, #e8a100);"
+                    : "border-left: 4px solid transparent;";
+            out.append("<div style=\"display:grid; grid-template-columns: minmax(12rem,3fr) 8rem minmax(9rem,2fr) "
+                            + "minmax(10rem,3fr) 5rem; gap:12px; align-items:center; padding:6px 8px; "
+                            + "border-radius:6px; ").append(highlight).append("\">")
+                    .append("<span><b>").append(esc(t.title())).append("</b><br><small style=\"opacity:.7\">")
+                    .append(esc(t.id())).append(grouped ? "" : " · " + esc(t.account())).append("</small></span>")
+                    .append("<span>").append(badge(t)).append("</span>")
+                    .append("<span>").append(bar(t)).append("</span>")
+                    .append("<span style=\"overflow:hidden; text-overflow:ellipsis\">").append(esc(now(t))).append("</span>")
+                    .append("<span style=\"text-align:right\">").append(elapsed(t.seconds())).append("</span>")
+                    .append("</div>");
+        }
+        out.append("</div>");
+    }
+
+    /** The browser's own bar: indeterminate while running without a plan. */
+    static String bar(TaskView t) {
+        if (t.total() != null && t.total() > 0) {
+            int done = Math.max(0, Math.min(t.total(), t.done() == null ? 0 : t.done()));
+            return "<progress style=\"width:75%\" value=\"" + done + "\" max=\"" + t.total() + "\"></progress> <small>"
+                    + done + "/" + t.total() + "</small>";
+        }
+        return switch (t.state()) {
+            case "RUNNING" -> "<progress style=\"width:75%\"></progress>";
+            case "DONE" -> "<progress style=\"width:75%\" value=\"1\" max=\"1\"></progress>";
+            default -> "<progress style=\"width:75%\" value=\"0\" max=\"1\"></progress>";
+        };
+    }
+
+    static String badge(TaskView t) {
+        var tone = t.needsInput() ? "warning" : switch (t.state()) {
+            case "RUNNING" -> "primary";
+            case "DONE" -> "success";
+            case "FAILED", "INTERRUPTED" -> "error";
+            default -> "contrast";
+        };
+        return "<span style=\"padding:2px 8px; border-radius:999px; font-size:var(--lumo-font-size-s, 13px); "
+                + "background: var(--lumo-" + tone + "-color-10pct); color: var(--lumo-" + tone
+                + "-text-color, inherit)\">" + stateLabel(t) + "</span>";
+    }
+
+    static String stateLabel(TaskView t) {
+        if (t.needsInput()) {
+            return "needs you";
+        }
+        return t.state().toLowerCase(Locale.ROOT);
+    }
+
+    /** What it is on: its step, or its last tool, or why it waits. */
+    static String now(TaskView t) {
+        if (t.needsInput()) {
+            return t.question() == null ? "" : firstLine(t.question());
+        }
+        if ("RUNNING".equals(t.state()) || "PAUSED".equals(t.state())) {
+            if (t.progress() != null && t.progress().startsWith("Paus")) {
+                return t.progress();
+            }
+            return t.step() != null ? t.step() : t.progress() == null ? "" : t.progress();
+        }
+        if ("QUEUED".equals(t.state())) {
+            return "Waiting for its turn";
+        }
+        return t.step() == null ? "" : t.step();
+    }
+
+    static String detailsHtml(TaskView t) {
+        var out = new StringBuilder();
+        out.append("<h3 style=\"margin:0 0 4px 0\">").append(esc(t.title())).append("</h3>")
+                .append("<p style=\"margin:0 0 8px 0\">").append(badge(t)).append(" &nbsp;")
+                .append(bar(t)).append("</p>")
+                .append("<p style=\"margin:0 0 8px 0\"><small>Task <code>").append(esc(t.id()))
+                .append("</code> · account <code>").append(esc(t.account())).append("</code> · owner ")
+                .append(esc(String.valueOf(t.owner()))).append(" · ").append(elapsed(t.seconds()))
+                .append(" since it started · ").append(t.runs()).append(t.runs() == 1 ? " run" : " runs")
+                .append(" · ").append(t.toolsUsed()).append(" tool uses")
+                .append(t.costUsd() == null ? "" : String.format(Locale.ROOT, " · $%.2f", t.costUsd()))
+                .append("</small></p>");
+        if (t.step() != null) {
+            out.append("<p style=\"margin:0 0 4px 0\"><b>Step:</b> ").append(esc(t.step())).append("</p>");
+        }
+        if (t.progress() != null && !t.state().equals("DONE")) {
+            out.append("<p style=\"margin:0 0 4px 0\"><b>Now:</b> ").append(esc(t.progress())).append("</p>");
+        }
+        if (t.needsInput() && t.question() != null) {
+            out.append("<div style=\"padding:8px; border-radius:6px; background: var(--lumo-warning-color-10pct, #fff4e0); "
+                            + "border-left: 4px solid var(--lumo-warning-color, #e8a100); white-space: pre-wrap\"><b>It asks:</b> ")
+                    .append(esc(t.question())).append("</div><p><small>Write the answer below and press Answer: it carries on in "
+                            + "the same conversation.</small></p>");
+        }
+        if (t.lastTools() != null && !t.lastTools().isEmpty()) {
+            out.append("<p style=\"margin:8px 0 2px 0\"><b>Last tools</b></p><ul style=\"margin:0\">");
+            for (var tool : t.lastTools().reversed()) {
+                out.append("<li><code>").append(esc(tool)).append("</code></li>");
+            }
+            out.append("</ul>");
+        }
+        if (t.result() != null && !t.result().isBlank() && !t.needsInput()) {
+            var result = t.result().length() > RESULT_SHOWN ? t.result().substring(0, RESULT_SHOWN) + "…" : t.result();
+            out.append("<p style=\"margin:8px 0 2px 0\"><b>").append("DONE".equals(t.state()) ? "Result" : "Last word")
+                    .append("</b></p><div style=\"white-space: pre-wrap\">").append(esc(result)).append("</div>");
+        }
+        if (t.history() != null && !t.history().isEmpty()) {
+            out.append("<p style=\"margin:8px 0 2px 0\"><b>History</b></p><ul style=\"margin:0\">");
+            for (var a : t.history()) {
+                out.append("<li>").append(esc(a.at())).append(" — ").append(esc(a.what())).append(" by ")
+                        .append(esc(a.who())).append(a.admin() ? " (activity administrator)" : "")
+                        .append(a.note() == null ? "" : ": " + esc(a.note())).append("</li>");
+            }
+            out.append("</ul>");
+        }
+        return out.toString();
+    }
+
+    static String elapsed(long seconds) {
+        if (seconds < 60) {
+            return seconds + " s";
+        }
+        if (seconds < 3600) {
+            return seconds / 60 + " min";
+        }
+        return seconds / 3600 + " h " + (seconds % 3600) / 60 + " min";
+    }
+
+    private static String ahead(TaskView t) {
+        return t.ahead() == null || t.ahead() == 0 ? ", it starts now" : ", " + t.ahead() + " ahead of it";
+    }
+
+    private static String firstLine(String s) {
+        var line = s.strip().lines().findFirst().orElse("");
+        return line.length() > 140 ? line.substring(0, 139) + "…" : line;
+    }
+
+    static String esc(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+                .replace("'", "&#39;");
+    }
+
+    static String key(TaskView t) {
+        return t.account() + "/" + t.id();
+    }
+
+    private static String account(String key) {
+        return key == null || !key.contains("/") ? null : key.substring(0, key.indexOf('/'));
+    }
+
+    private static String id(String key) {
+        return key == null || !key.contains("/") ? null : key.substring(key.indexOf('/') + 1);
+    }
+
+    private static Message error(String text) {
+        return Message.builder().variant(NotificationVariant.error).title("Not done").text(text).duration(10000).build();
+    }
+
+    static String bearer(HttpRequest request) {
+        return request == null ? null : request.getHeaderValue("Authorization");
+    }
+}
