@@ -5,6 +5,7 @@ import io.mateu.baton.claudecode.task.TaskQueue;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,8 +26,11 @@ import java.util.Optional;
  * theirs; asking for a task and answering one stay the owner's.
  *
  * <ul>
- *   <li>{@code POST /tasks} {@code {"message", "conversation"?, "systemPrompt"?, "agentId"?, "llmId"?, "model"?}}
- *       queues one and answers at once (202) with it and how many are ahead;</li>
+ *   <li>{@code POST /tasks} {@code {"message", "model"?, "effort"?, "conversation"?, "systemPrompt"?, "agentId"?,
+ *       "llmId"?, "llmModel"?}} queues one and answers at once (202) with it and how many are ahead.
+ *       {@code model} and {@code effort} are Claude Code's ({@code --model}, {@code --effort}) for this
+ *       task, the account's when absent; an unknown effort or a model that is not an alias or a model
+ *       id is refused with 400. {@code llmId}/{@code llmModel} only say what usage is counted against;</li>
  *   <li>{@code GET /tasks} lists them, newest first, without their results;</li>
  *   <li>{@code GET /tasks/{id}} is one, with its result;</li>
  *   <li>{@code POST /tasks/{id}/cancel} cancels one waiting or paused, or stops one running;</li>
@@ -35,7 +39,10 @@ import java.util.Optional;
  *   <li>{@code POST /tasks/{id}/resume} {@code {"message"?}} queues a paused or interrupted one
  *       again, to continue its conversation (told "Carry on where you left off." by default);</li>
  *   <li>{@code POST /tasks/{id}/answer} {@code {"message"}} answers the question one ended with:
- *       queued again, to continue its conversation with the answer.</li>
+ *       queued again, to continue its conversation with the answer;</li>
+ *   <li>{@code DELETE /tasks/{id}} removes one that has ended, and its work tree: what it did is
+ *       committed to its branch, which is kept while it holds commits found on no other branch
+ *       ({@code kept} says so). The owner's alone.</li>
  * </ul>
  *
  * A pause, resume or answer that does not fit the task's state is refused with 409.
@@ -52,8 +59,35 @@ public class TaskController {
         this.queue = queue;
     }
 
+    /**
+     * @param model    Claude Code's model for this task; null for the account's
+     * @param llmModel the model usage is counted against (the agent's). An agent from before
+     *                 {@code effort} sent that one as {@code model}: with an {@code llmId} and no
+     *                 {@code llmModel}, {@code model} is read so, as it was meant.
+     */
     public record TaskRequest(String message, String conversation, String systemPrompt, String agentId,
-                              String llmId, String model) {
+                              String llmId, String model, String effort, String llmModel) {
+
+        public TaskRequest(String message, String conversation, String systemPrompt, String agentId, String llmId,
+                           String model) {
+            this(message, conversation, systemPrompt, agentId, llmId, model, null, null);
+        }
+
+        boolean legacy() {
+            return llmId != null && llmModel == null;
+        }
+
+        String claudeModel() {
+            return legacy() ? null : model;
+        }
+
+        String usageModel() {
+            return legacy() ? model : llmModel;
+        }
+    }
+
+    /** A removed task, and what of its work was kept: a worktree or a branch, one line each. */
+    public record Removed(String id, String branch, List<String> kept) {
     }
 
     /** A resume's instruction or an answer. */
@@ -68,7 +102,7 @@ public class TaskController {
                            Instant created, Instant started, Instant ended, long seconds, String progress,
                            int toolsUsed, List<String> lastTools, String result, Integer ahead, Integer done,
                            Integer total, String step, boolean needsInput, String question, int runs,
-                           Double costUsd, List<Task.Action> history) {
+                           Double costUsd, List<Task.Action> history, String model, String effort, String branch) {
 
         public static TaskView of(Task t, boolean withResult, Integer ahead) {
             var tools = t.tools();
@@ -76,7 +110,8 @@ public class TaskController {
                     t.created(), t.started(), t.ended(), t.took().toSeconds(), t.progress(), tools.size(),
                     tools.subList(Math.max(0, tools.size() - 10), tools.size()),
                     withResult ? t.result() : null, ahead, t.done(), t.total(), t.step(), t.needsInput(),
-                    t.question(), t.runs(), t.totalCostUsd(), withResult ? t.history() : null);
+                    t.question(), t.runs(), t.totalCostUsd(), withResult ? t.history() : null, t.model(),
+                    t.effort(), t.branch());
         }
     }
 
@@ -93,13 +128,15 @@ public class TaskController {
         }
         var caller = allowed.caller();
         var origin = new Task.Origin(caller.subject(), caller.username(), caller.roles(), caller.tenant(),
-                request.agentId(), request.llmId(), request.model());
+                request.agentId(), request.llmId(), request.usageModel());
         try {
             var task = queue.submit(allowed.account(), origin, request.message(), request.conversation(),
-                    request.systemPrompt());
+                    request.systemPrompt(), request.claudeModel(), request.effort());
             return ResponseEntity.accepted().body(TaskView.of(task, false, queue.ahead(accountId, task)));
         } catch (TaskQueue.FullException e) {
             return TurnController.refuse(HttpStatus.TOO_MANY_REQUESTS, e.getMessage()).problem();
+        } catch (IllegalArgumentException e) {
+            return TurnController.refuse(HttpStatus.BAD_REQUEST, e.getMessage()).problem();
         }
     }
 
@@ -157,6 +194,24 @@ public class TaskController {
         }
         return act(accountId, taskId, authorization, false,
                 actor -> queue.answer(accountId, taskId, request.message(), actor));
+    }
+
+    /** The owner's alone: it deletes the record of their task. */
+    @DeleteMapping("/{taskId}")
+    public ResponseEntity<?> remove(@PathVariable("accountId") String accountId, @PathVariable("taskId") String taskId,
+                                    @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        var allowed = turns.authorize(accountId, authorization);
+        if (allowed.problem() != null) {
+            return allowed.problem();
+        }
+        try {
+            return queue.remove(accountId, taskId, new TaskQueue.Actor(allowed.who(), allowed.admin()))
+                    .<ResponseEntity<?>>map(r -> ResponseEntity.ok(new Removed(r.task().id(), r.task().branch(),
+                            r.kept())))
+                    .orElseGet(() -> notFound(taskId));
+        } catch (TaskQueue.ConflictException e) {
+            return TurnController.refuse(HttpStatus.CONFLICT, e.getMessage()).problem();
+        }
     }
 
     private ResponseEntity<?> act(String accountId, String taskId, String authorization, boolean adminMay,

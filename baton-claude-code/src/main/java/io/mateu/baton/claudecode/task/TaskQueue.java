@@ -20,16 +20,15 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * The background tasks: asked for, queued per account, run one after another by Claude Code
  * whether or not anyone is still connected, and kept after they end.
  *
- * <p>One worker per account, so an account's tasks never run at the same time as each other (they
- * share a work tree). A chat turn can still run beside one, within the account's limit; when the
- * account is at its limit the task waits for a free slot instead of failing.
+ * <p>Each task runs in a work tree of its own ({@code worktrees/{id}}: a git worktree of each
+ * repository, on branch {@code baton/task-{id}}), so up to the account's {@code maxConcurrentTasks}
+ * run at once; beyond that they wait, first queued first started. Chat turns keep the account's own
+ * work tree. When the account is at its turn limit a task waits for a free slot instead of failing.
  *
  * <p>After a restart, queued tasks are queued again and a task that was running is marked
  * {@link Task.State#INTERRUPTED}: its session is kept, so resuming it continues the work.
@@ -37,8 +36,12 @@ import java.util.concurrent.Executors;
  * <p><b>Pause, resume, answer.</b> A task is paused at a safe point ({@link TurnRunner#pause}): its
  * Claude Code process stops, its conversation is kept. Resuming it, or answering the question it
  * ended with, puts it back at the end of its account's queue, and its next run continues the same
- * conversation, told the instruction or the answer. So the queue's rule holds: one run at a time
- * per account, in the order they were (re)queued.
+ * conversation, in its own work tree, told the instruction or the answer. So the queue's rule
+ * holds: at most {@code maxConcurrentTasks} runs at a time per account, started in the order they
+ * were (re)queued.
+ *
+ * <p><b>Removing</b> a task that has ended deletes it and its work tree; nothing done is lost
+ * silently ({@link io.mateu.baton.claudecode.run.Workspace#removeTask}).
  */
 @Component
 @Slf4j
@@ -55,7 +58,7 @@ public class TaskQueue {
     private final int maxQueued;
     private final Duration retryBusy;
     private final Clock clock;
-    private final Map<String, ExecutorService> workers = new ConcurrentHashMap<>();
+    private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
     private final Map<String, Task> live = new ConcurrentHashMap<>();
     /** Running tasks asked to pause, and who asked. */
@@ -103,8 +106,42 @@ public class TaskQueue {
         }
     }
 
-    /** Queues a task; it starts when the account's earlier ones are done. */
+    /**
+     * An account's tasks waiting to start, in order, and how many of them run now. Guarded by itself.
+     * {@code limit} is the account's {@code maxConcurrentTasks}, as last read.
+     */
+    private static final class Lane {
+        final String account;
+        final java.util.ArrayDeque<String> waiting = new java.util.ArrayDeque<>();
+        int running;
+        int limit = Account.DEFAULT_MAX_CONCURRENT_TASKS;
+
+        Lane(String account) {
+            this.account = account;
+        }
+    }
+
+    /** What removing a task left behind on purpose: a worktree or a branch with work on it. */
+    public record Removal(Task task, List<String> kept) {
+    }
+
+    /** Queues a task, with the account's model and effort. */
     public Task submit(Account account, Task.Origin origin, String message, String conversation, String systemPrompt) {
+        return submit(account, origin, message, conversation, systemPrompt, null, null);
+    }
+
+    /**
+     * Queues a task; it starts when the account has a free task slot and the ones queued before it
+     * have started.
+     *
+     * @param model  {@code --model} for it (an alias or a full id); null for the account's
+     * @param effort {@code --effort} for it ({@code low}…{@code max}); null for the account's
+     * @throws IllegalArgumentException when the model or the effort is not one
+     */
+    public Task submit(Account account, Task.Origin origin, String message, String conversation, String systemPrompt,
+                       String model, String effort) {
+        var useModel = io.mateu.baton.claudecode.run.ClaudeOptions.model(model);
+        var useEffort = io.mateu.baton.claudecode.run.ClaudeOptions.effort(effort);
         var waiting = store.list(account.id()).stream().filter(t -> t.state() == Task.State.QUEUED).count();
         if (waiting >= maxQueued) {
             throw new FullException("Claude Code account '" + account.id() + "' already has " + waiting
@@ -114,11 +151,18 @@ public class TaskQueue {
         var task = new Task(id, account.id(),
                 conversation == null || conversation.isBlank() ? "task-" + id : conversation,
                 Task.titleOf(message), message, systemPrompt, Task.State.QUEUED, clock.instant(), null, null,
-                null, List.of(), null, null, null, origin).ownedBy(account.owner());
+                null, List.of(), null, null, null, origin).ownedBy(account.owner()).isolated(useModel, useEffort);
+        if (conversation != null && !conversation.isBlank() && runner.started(account.id(), conversation)) {
+            // A conversation that already exists lives in the account's work tree: it can only go on there.
+            task = new Task(task.id(), task.account(), task.conversation(), task.title(), task.message(),
+                    task.systemPrompt(), task.state(), task.created(), null, null, null, List.of(), null, null, null,
+                    origin, task.owner(), null, null, null, false, null, null, 0, null, null, useModel, useEffort,
+                    false);
+        }
         store.save(task);
-        log.info("Claude Code task {} queued: account={} caller={} promptChars={}", id, account.id(), origin.who(),
-                message.length());
-        enqueue(account.id(), id);
+        log.info("Claude Code task {} queued: account={} caller={} promptChars={} model={} effort={} worktree={}", id,
+                account.id(), origin.who(), message.length(), useModel, useEffort, task.worktree());
+        enqueue(account.id(), id, account.maxConcurrentTasks());
         return task;
     }
 
@@ -164,12 +208,65 @@ public class TaskQueue {
         return store.get(accountId, id);
     }
 
-    /** How many of the account's tasks will run before this one. */
+    /**
+     * How many of the account's tasks have to end before this one starts: none while there is a free
+     * slot for it.
+     */
     public int ahead(String accountId, Task task) {
-        return (int) list(accountId).stream()
+        var before = list(accountId).stream()
                 .filter(t -> t.state() == Task.State.QUEUED || t.state() == Task.State.RUNNING)
                 .filter(t -> !t.id().equals(task.id()))
                 .filter(t -> t.state() == Task.State.RUNNING || t.created().isBefore(task.created())).count();
+        return (int) Math.max(0, before - limit(accountId) + 1);
+    }
+
+    private int limit(String accountId) {
+        var lane = lanes.get(accountId);
+        if (lane == null) {
+            return Account.DEFAULT_MAX_CONCURRENT_TASKS;
+        }
+        synchronized (lane) {
+            return lane.limit;
+        }
+    }
+
+    /**
+     * Removes a task that has ended, and its work tree. What it did is not lost silently: changes
+     * left uncommitted are committed to its branch, and a branch with commits on no other branch is
+     * kept ({@link io.mateu.baton.claudecode.run.Workspace#removeTask}); {@link Removal#kept} says what was.
+     *
+     * @throws ConflictException when it has not ended: cancel it first
+     */
+    public synchronized Optional<Removal> remove(String accountId, String id, Actor actor) {
+        var found = get(accountId, id);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        var task = found.get();
+        if (!task.state().finished()) {
+            throw new ConflictException("Task " + id + " is " + task.state().name().toLowerCase()
+                    + ": cancel it first, then remove it.");
+        }
+        List<String> kept = List.of();
+        if (task.worktree()) {
+            Account account;
+            try {
+                account = accounts.get(accountId);
+            } catch (AccountClient.AccountUnavailableException e) {
+                throw new ConflictException("Task " + id + " is kept: its work tree cannot be cleaned up now ("
+                        + e.getMessage() + ").");
+            }
+            try {
+                kept = runner.removeTaskTree(account, id);
+            } catch (java.io.IOException e) {
+                throw new ConflictException("Task " + id + " is kept: its work tree could not be removed ("
+                        + e.getMessage() + ").");
+            }
+        }
+        store.delete(accountId, id);
+        log.info("Claude Code task {} removed: account={} by={} admin={} kept={}", id, accountId,
+                actor == null ? null : actor.who(), actor != null && actor.admin(), kept);
+        return Optional.of(new Removal(task, kept));
     }
 
     /**
@@ -292,7 +389,7 @@ public class TaskQueue {
     private Task requeue(Task task, String next) {
         var queued = task.requeued(next);
         store.save(queued);
-        enqueue(task.account(), task.id());
+        enqueue(task.account(), task.id(), currentLimit(task.account()));
         log.info("Claude Code task {} queued again: account={}", task.id(), task.account());
         return queued;
     }
@@ -341,32 +438,88 @@ public class TaskQueue {
                             task.usage(), null, clock.instant()));
                     log.info("Claude Code task {} was running at shutdown: interrupted", task.id());
                 } else if (task.state() == Task.State.QUEUED) {
-                    enqueue(account, task.id());
+                    enqueue(account, task.id(), currentLimit(account));
                 }
             }
         }
     }
 
-    private void enqueue(String accountId, String id) {
-        workers.computeIfAbsent(accountId, a -> Executors.newSingleThreadExecutor(
-                Thread.ofVirtual().name("claude-code-tasks-" + a).factory())).submit(() -> run(accountId, id));
+    /** The account's {@code maxConcurrentTasks} as the control plane says now; null when it cannot say. */
+    private Integer currentLimit(String accountId) {
+        try {
+            return accounts.get(accountId).maxConcurrentTasks();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void enqueue(String accountId, String id, Integer limit) {
+        var lane = lanes.computeIfAbsent(accountId, Lane::new);
+        synchronized (lane) {
+            if (limit != null) {
+                lane.limit = Math.max(1, limit);
+            }
+            if (!lane.waiting.contains(id)) {
+                lane.waiting.add(id);
+            }
+        }
+        pump(lane);
+    }
+
+    /** Starts what the lane has room for, first queued first. */
+    private void pump(Lane lane) {
+        synchronized (lane) {
+            while (lane.running < lane.limit && !lane.waiting.isEmpty()) {
+                var id = lane.waiting.poll();
+                lane.running++;
+                Thread.ofVirtual().name("claude-code-task-" + id).start(() -> {
+                    try {
+                        run(lane.account, id);
+                    } finally {
+                        synchronized (lane) {
+                            lane.running--;
+                        }
+                        pump(lane);
+                    }
+                });
+            }
+        }
     }
 
     void run(String accountId, String id) {
-        var found = store.get(accountId, id);
-        if (found.isEmpty() || found.get().state() != Task.State.QUEUED || cancelled.contains(id)) {
+        if (store.get(accountId, id).map(t -> t.state() != Task.State.QUEUED).orElse(true) || cancelled.contains(id)) {
             return;
         }
         Account account;
         try {
             account = accounts.get(accountId);
         } catch (AccountClient.AccountUnavailableException e) {
-            finish(null, found.get().running(clock.instant()), Task.State.FAILED, e.getMessage(), null, null);
+            synchronized (this) {
+                var found = store.get(accountId, id);
+                if (found.isPresent() && found.get().state() == Task.State.QUEUED) {
+                    finish(null, found.get().running(clock.instant()), Task.State.FAILED, e.getMessage(), null, null);
+                }
+            }
             return;
         }
-        var task = found.get().running(clock.instant());
-        live.put(id, task);
-        store.save(task);
+        var lane = lanes.get(accountId);
+        if (lane != null) {
+            synchronized (lane) {
+                lane.limit = account.maxConcurrentTasks();
+            }
+        }
+        Task task;
+        // With cancel and pause, which read and write the same task: one cancelled or paused while it
+        // is taken from the queue does not start, and one that starts is seen running by them.
+        synchronized (this) {
+            var found = store.get(accountId, id);
+            if (found.isEmpty() || found.get().state() != Task.State.QUEUED || cancelled.contains(id)) {
+                return;
+            }
+            task = found.get().running(clock.instant());
+            live.put(id, task);
+            store.save(task);
+        }
         var tools = new ArrayList<String>(task.tools());
         var text = new StringBuilder();
         var saved = new Instant[]{clock.instant()};
@@ -376,7 +529,8 @@ public class TaskQueue {
             while (end == null && !cancelled.contains(id) && !pausing.containsKey(id)) {
                 try {
                     end = runner.run(account, new TurnRunner.Turn(task.conversation(), task.prompt(),
-                            task.systemPrompt(), task.origin().who(), account.taskTimeoutMinutes(), true), event -> {
+                            task.systemPrompt(), task.origin().who(), account.taskTimeoutMinutes(), true,
+                            task.worktree() ? task.id() : null, task.model(), task.effort()), event -> {
                         if (event instanceof TurnEvent.Tool tool) {
                             synchronized (tools) {
                                 tools.add(tool.summary());

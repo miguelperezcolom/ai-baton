@@ -24,7 +24,8 @@ class TaskQueueTest {
 
     final List<Task> notified = new CopyOnWriteArrayList<>();
     final List<Task> reported = new CopyOnWriteArrayList<>();
-    final Account account = FakeClaude.account("anas", "ana");
+    // One task at a time, so the order is what these tests look at; parallel tasks have their own.
+    final Account account = FakeClaude.account("anas", "ana", List.of(), null, 1);
     final Task.Origin origin = new Task.Origin("sub-ana", "ana", List.of("dev"), null, "my-code",
             "claude-code:anas", "opus");
 

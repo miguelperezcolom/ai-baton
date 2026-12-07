@@ -9,12 +9,12 @@ accounts: the `/task` you leave running after you close the chat.
 
 Open **Activity** in the console. At the top, one row per task with a progress bar, its state, the
 step it is on and how long it has been going; the ones that **need you** come first, highlighted.
-Below, the chosen task's details: its current tool and the last ones, its result or its question,
-what it cost, its history, and the buttons **Pause**, **Resume**, **Answer** and **Cancel**. The page
-reads again every five seconds by itself.
+Below, the chosen task's details: its model, effort and branch, its current tool and the last
+ones, its result or its question, what it cost, its history, and the buttons **Pause**,
+**Resume**, **Answer**, **Cancel** and **Remove**. The page reads again every five seconds by itself.
 
 The same is in the chat with a Claude Code agent: `/tasks`, `/pause <id>`, `/resume <id>
-[instruction]`, `/answer <id> <answer>` and `/cancel <id>`.
+[instruction]`, `/answer <id> <answer>`, `/cancel <id>` and `/remove <id>`.
 
 ## Progress
 
@@ -38,12 +38,13 @@ it stops anyway). Its Claude Code conversation is kept as it was. A task still w
 is simply set aside.
 
 **Resume** puts it back at the end of its account's queue. Its next run continues the same
-conversation, with its whole history, told "Carry on where you left off.", or what you write in
-the message box (in the chat, `/resume <id> <instruction>`). A task *interrupted* by a restart is
-resumed the same way.
+conversation, with its whole history, in its own work tree and on its own branch, told "Carry on
+where you left off.", or what you write in the message box (in the chat, `/resume <id>
+<instruction>`). A task *interrupted* by a restart is resumed the same way.
 
-The queue's rule does not change: an account's tasks run one at a time, in the order they were
-queued or resumed, because they share its work tree.
+The queue's rule does not change: up to the account's `maxConcurrentTasks` run at once (each in a
+[work tree of its own](/catalogues/claude-code-accounts/#parallel-tasks)), and the rest start in
+the order they were queued or resumed.
 
 ## Needs you
 
@@ -54,6 +55,13 @@ task ends.
 
 Write the answer and press **Answer** (or `/answer <id> <answer>`): the task runs again in the same
 conversation, told your answer.
+
+## Remove
+
+**Remove** (or `/remove <id>`) deletes a task that has ended (done, failed, cancelled or
+interrupted), and its work tree; cancel a running or paused one first. What it left uncommitted is
+committed to its branch, and the branch is kept while it holds commits found on no other branch:
+the message says which. It is the owner's alone.
 
 ## Whose tasks you see
 

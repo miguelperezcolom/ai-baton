@@ -56,6 +56,16 @@ class ActivityPageTest {
     }
 
     @Test
+    void the_details_say_the_model_the_effort_and_the_branch() {
+        var asked = new TaskView("x", "anas", "ana", "RUNNING", "t", null, null, null, 1, null, 0, List.of(), null,
+                null, null, null, null, false, null, 1, null, List.of(), "sonnet", "high", "baton/task-x");
+        assertThat(ActivityPage.detailsHtml(asked)).contains("Model <code>sonnet</code> · effort <code>high</code>")
+                .contains("branch <code>baton/task-x</code>");
+        assertThat(ActivityPage.detailsHtml(task("y", "DONE", null, null, false, "Old")))
+                .contains("Model <code>account's</code> · effort <code>account's</code> · in the account's work tree");
+    }
+
+    @Test
     void the_all_agents_view_groups_by_owner_and_account() {
         var bobs = new TaskView("b", "bobs", "bob", "RUNNING", "Bob's", null, null, null, 1, null, 0, List.of(), null,
                 null, null, null, null, false, null, 1, null, List.of());
@@ -88,6 +98,20 @@ class ActivityPageTest {
         assertThatThrownBy(() -> client.cancel("../x", "t1", "Bearer a")).hasMessage("Choose a task first.");
         client.activity(true, "Bearer ana-token");
         assertThat(sent.getLast().uri().getQuery()).isEqualTo("all=true");
+    }
+
+    @Test
+    void the_client_removes_a_task_and_says_what_was_kept() {
+        var sent = new ArrayList<HttpRequest>();
+        var client = new ClaudeCodeActivityClient("http://cc:8120", request -> {
+            sent.add(request);
+            return response(200, "{\"id\":\"t1\",\"branch\":\"baton/task-t1\",\"kept\":[\"app: branch baton/task-t1 "
+                    + "kept, 1 commit(s) on no other branch\"]}");
+        });
+        var removed = client.remove("anas", "t1", "Bearer ana-token");
+        assertThat(removed.kept()).singleElement().asString().contains("1 commit(s)");
+        assertThat(sent.getLast().method()).isEqualTo("DELETE");
+        assertThat(sent.getLast().uri().getPath()).isEqualTo("/accounts/anas/tasks/t1");
     }
 
     static HttpResponse<String> response(int status, String body) {
