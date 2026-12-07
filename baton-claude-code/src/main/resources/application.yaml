@@ -56,6 +56,12 @@ baton:
     mail:
       from: ${BATON_MAIL_FROM:baton@localhost}
 
+  # Task events (QUEUED, STARTED, PROGRESS, DONE…) to Kafka, keyed by task id. Off while empty.
+  task-events:
+    kafka:
+      bootstrap: ${BATON_TASK_EVENTS_KAFKA_BOOTSTRAP:}
+      topic: ${BATON_TASK_EVENTS_KAFKA_TOPIC:baton.task-events}
+
   service-token: ${BATON_SERVICE_TOKEN:}
 
   # Verifies the caller's token. Required: without it every turn is refused (503).

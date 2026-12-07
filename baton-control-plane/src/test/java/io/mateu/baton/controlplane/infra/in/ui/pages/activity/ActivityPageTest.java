@@ -161,6 +161,43 @@ class ActivityPageTest {
         assertThat(sent.getLast().uri().getPath()).isEqualTo("/accounts/anas/tasks/t1");
     }
 
+    @Test
+    void the_page_reads_the_tasks_again_only_when_something_it_shows_changed() {
+        var sent = new ArrayList<String>();
+        var version = new java.util.concurrent.atomic.AtomicLong(7);
+        var client = new ClaudeCodeActivityClient("http://cc:8120", request -> {
+            sent.add(request.uri().getPath());
+            if (request.uri().getPath().equals("/activity/version")) {
+                return response(200, "{\"version\":" + version.get() + "}");
+            }
+            if (request.uri().getPath().equals("/activity")) {
+                return response(200, "{\"user\":\"ana\",\"admin\":false,\"all\":false,\"tasks\":[]}");
+            }
+            return response(404, "{}");
+        });
+        var page = new ActivityPage(client, null);
+        var request = org.mockito.Mockito.mock(io.mateu.uidl.interfaces.HttpRequest.class);
+        org.mockito.Mockito.when(request.getHeaderValue("Authorization")).thenReturn("Bearer ana-token");
+
+        page.refresh(request);
+        assertThat(sent).containsExactly("/activity/version", "/activity");
+        sent.clear();
+        page.refresh(request);
+        page.refresh(request);
+        // Nothing new: only "anything new?".
+        assertThat(sent).containsExactly("/activity/version", "/activity/version");
+        sent.clear();
+        version.set(8);
+        page.refresh(request);
+        assertThat(sent).containsExactly("/activity/version", "/activity");
+        sent.clear();
+        // Quiet for long enough: read anyway, for the clocks.
+        for (int i = 0; i < ActivityPage.QUIET_REFRESHES; i++) {
+            page.refresh(request);
+        }
+        assertThat(sent).containsOnlyOnce("/activity");
+    }
+
     static HttpResponse<String> response(int status, String body) {
         return new HttpResponse<>() {
             public int statusCode() { return status; }

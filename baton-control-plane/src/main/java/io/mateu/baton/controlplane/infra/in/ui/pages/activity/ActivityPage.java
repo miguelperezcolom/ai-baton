@@ -41,9 +41,14 @@ import java.util.function.Supplier;
  * accounts' tasks; everyone's ("All agents") only for activity administrators, and then the
  * toggle shows.
  *
- * <p><b>Refresh.</b> The page reads again every {@value #REFRESH_MILLIS} ms as a silent background
- * action (Mateu's self-rescheduling {@code OnSuccess} trigger); a refresh never fails, so the
- * chain is never broken: a problem is shown in the summary instead.
+ * <p><b>Refresh.</b> Every {@value #REFRESH_MILLIS} ms a silent background action (Mateu's
+ * self-rescheduling {@code OnSuccess} trigger) asks baton-claude-code "anything new?"
+ * ({@code /activity/version}: the number of the last task event the person would see, one small
+ * read). Only when it moved, or every {@value #QUIET_REFRESHES} quiet rounds (for the clocks), does
+ * it read the tasks again. A refresh never fails, so the chain is never broken: a problem is shown
+ * in the summary instead. Mateu has no clean way for the server to push field values into an open
+ * page, so the page polls; the push itself is there for other clients, as server-sent events at
+ * {@code /api/activity/events} (see {@code ActivityEventsController}).
  *
  * <p><b>Why HTML for the bars.</b> Mateu's {@code ProgressBar} is a component with a fixed place in
  * the page; this list grows and shrinks with every refresh, which only a field's value can do. So
@@ -63,6 +68,7 @@ import java.util.function.Supplier;
 public class ActivityPage {
 
     static final int REFRESH_MILLIS = 5_000;
+    static final int QUIET_REFRESHES = 6;
     static final int RESULT_SHOWN = 4_000;
 
     final ClaudeCodeActivityClient client;
@@ -74,6 +80,18 @@ public class ActivityPage {
     /** Whether the person may see everyone's: says baton-claude-code. */
     @Hidden
     boolean admin;
+
+    /** The last task event this page has shown (baton-claude-code's {@code seq}); -1 for none yet. */
+    @Hidden
+    long seen = -1;
+
+    /** Rounds since the tasks were last read. */
+    @Hidden
+    int quiet;
+
+    /** What the page last read: the toggle and the task, so a change of either reads again. */
+    @Hidden
+    String shown;
 
     @Hidden("!state.admin")
     @Stereotype(FieldStereotype.toggle)
@@ -134,6 +152,13 @@ public class ActivityPage {
     @Action(idempotent = true, background = true)
     public Object refresh(HttpRequest request) {
         try {
+            var now = (allAgents ? "all:" : "own:") + task;
+            var version = client.version(allAgents, bearer(request));
+            if (version == seen && now.equals(shown) && ++quiet < QUIET_REFRESHES) {
+                return new State(this);
+            }
+            seen = version;
+            quiet = 0;
             var activity = client.activity(allAgents, bearer(request));
             admin = activity.admin();
             if (!admin) {
@@ -145,7 +170,9 @@ public class ActivityPage {
                 task = tasks.isEmpty() ? null : key(tasks.getFirst());
             }
             details = task == null ? "" : detailsHtml(client.task(account(task), id(task), bearer(request)));
+            shown = (allAgents ? "all:" : "own:") + task;
         } catch (ClaudeCodeActivityClient.RefusedException e) {
+            seen = -1;
             if (allAgents) {
                 allAgents = false;
             }
@@ -196,6 +223,7 @@ public class ActivityPage {
             newMessage = null;
             allAgents = false;
             task = key(queued);
+            seen = -1;
             refresh(request);
             task = key(queued);
             load(request);
@@ -252,6 +280,7 @@ public class ActivityPage {
             var removed = client.remove(account(task), id(task), bearer(request));
             task = null;
             message = null;
+            seen = -1;
             refresh(request);
             var said = removed.kept() == null || removed.kept().isEmpty() ? "Removed, with its work tree."
                     : "Removed. Kept: " + String.join("; ", removed.kept());
@@ -269,6 +298,7 @@ public class ActivityPage {
         try {
             var t = action.get();
             message = null;
+            seen = -1;
             refresh(request);
             return List.of(new Message(said.apply(t)), new State(this));
         } catch (ClaudeCodeActivityClient.RefusedException e) {

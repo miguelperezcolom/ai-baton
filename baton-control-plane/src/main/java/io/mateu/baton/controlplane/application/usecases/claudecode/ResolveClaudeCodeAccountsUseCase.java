@@ -38,7 +38,8 @@ public class ResolveClaudeCodeAccountsUseCase {
                                             String githubToken, int taskTimeoutMinutes,
                                             String notifyEmail, String notifyUrl, boolean remoteControl,
                                             List<String> pluginMarketplaces, List<String> plugins,
-                                            List<String> skills, String effort, int maxConcurrentTasks) {
+                                            List<String> skills, String effort, int maxConcurrentTasks,
+                                            List<String> notifyEvents) {
         @Override
         public String toString() {
             return "ResolvedClaudeCodeAccount[" + id + ", owner=" + owner + "]";
@@ -109,6 +110,7 @@ public class ResolveClaudeCodeAccountsUseCase {
                 s.plugins(),
                 s.skills(),
                 s.effort(),
-                s.maxConcurrentTasks());
+                s.maxConcurrentTasks(),
+                s.notifyEvents());
     }
 }

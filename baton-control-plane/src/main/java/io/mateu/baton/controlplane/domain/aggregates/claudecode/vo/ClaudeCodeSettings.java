@@ -34,6 +34,9 @@ import java.util.List;
  *                            {@code max}); null for the CLI's default. A task may ask for another.
  * @param maxConcurrentTasks  how many background tasks run at once, each in a git worktree of its
  *                            own; the rest wait in order. At least 1; 0 means the default, 2.
+ * @param notifyEvents        the task events the webhook ({@code notifyUrl}) is told: QUEUED, STARTED,
+ *                            PROGRESS, NEEDS_INPUT, PAUSED, RESUMED, DONE, FAILED, CANCELLED,
+ *                            INTERRUPTED. Empty: DONE, NEEDS_INPUT, FAILED and CANCELLED, as always.
  */
 public record ClaudeCodeSettings(List<String> repositories, String model,
                                  ClaudeCodePermissionMode permissionMode,
@@ -42,13 +45,27 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                                  boolean allowServiceCallers, int taskTimeoutMinutes, String notifyEmail,
                                  String notifyUrl, boolean remoteControl, List<String> pluginMarketplaces,
                                  List<String> plugins, List<String> skills, String effort,
-                                 int maxConcurrentTasks) {
+                                 int maxConcurrentTasks, List<String> notifyEvents) {
 
     public static final int DEFAULT_TIMEOUT_MINUTES = 30;
     public static final int DEFAULT_TASK_TIMEOUT_MINUTES = 240;
     public static final int DEFAULT_MAX_CONCURRENT_TASKS = 2;
     public static final int MAX_CONCURRENT_TASKS = 10;
     public static final List<String> EFFORTS = List.of("low", "medium", "high", "xhigh", "max");
+    public static final List<String> TASK_EVENTS = List.of("QUEUED", "STARTED", "PROGRESS", "NEEDS_INPUT", "PAUSED",
+            "RESUMED", "DONE", "FAILED", "CANCELLED", "INTERRUPTED");
+
+    /** Without notifyEvents: the webhook is told what it always was. */
+    public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
+                              List<String> allowedTools, List<String> disallowedTools, Integer maxTurns,
+                              int timeoutMinutes, String appendSystemPrompt, boolean allowServiceCallers,
+                              int taskTimeoutMinutes, String notifyEmail, String notifyUrl, boolean remoteControl,
+                              List<String> pluginMarketplaces, List<String> plugins, List<String> skills,
+                              String effort, int maxConcurrentTasks) {
+        this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
+                appendSystemPrompt, allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
+                pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks, null);
+    }
 
     /** Without effort and task concurrency: none, and the default. */
     public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
@@ -58,7 +75,7 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                               List<String> pluginMarketplaces, List<String> plugins, List<String> skills) {
         this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
                 appendSystemPrompt, allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
-                pluginMarketplaces, plugins, skills, null, 0);
+                pluginMarketplaces, plugins, skills, null, 0, null);
     }
 
     /** Without Remote Control, plugins and skills. */
@@ -148,6 +165,13 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
         }
         if (maxConcurrentTasks > MAX_CONCURRENT_TASKS) {
             throw new IllegalArgumentException("At most " + MAX_CONCURRENT_TASKS + " background tasks can run at once");
+        }
+        notifyEvents = clean(notifyEvents == null ? null
+                : notifyEvents.stream().map(e -> e == null ? null : e.trim().toUpperCase(java.util.Locale.ROOT)).toList());
+        for (var event : notifyEvents) {
+            if (!TASK_EVENTS.contains(event)) {
+                throw new IllegalArgumentException("'" + event + "' is not a task event: " + String.join(", ", TASK_EVENTS));
+            }
         }
     }
 

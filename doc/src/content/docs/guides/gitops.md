@@ -204,6 +204,7 @@ taskTimeoutMinutes: 480           # background tasks (/task)
 maxConcurrentTasks: 3             # tasks at once, each in its own git worktree (default 2)
 effort: high                      # --effort; a task may ask for another
 notifyUrl: https://ntfy.sh/ana-claude-tasks
+notifyEvents: [NEEDS_INPUT, DONE, FAILED]  # what the webhook is told (default: ended + needs input)
 notifyEmail: ana@example.com
 remoteControl: true               # claude.ai/code and the Claude app (/login, /remote on)
 pluginMarketplaces: [anthropics/claude-code]

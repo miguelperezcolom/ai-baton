@@ -188,6 +188,8 @@ Readiness (`/actuator/health/readiness`) stays down until the runtime has reache
 | `BATON_CLAUDE_CODE_TASK_TOOLS_URL` | `http://127.0.0.1:${SERVER_PORT}` | Where a task's Claude Code reaches this service's MCP server for its progress tools. The CLI runs in the same container, so the default fits. |
 | `BATON_SMTP_HOST`, `BATON_SMTP_PORT` (`587`), `BATON_SMTP_USERNAME`, `BATON_SMTP_PASSWORD` | | Mail server for the accounts' `notifyEmail`. Unset: no email. `BATON_SMTP_AUTH` and `BATON_SMTP_STARTTLS` default to `true`. |
 | `BATON_MAIL_FROM` | `baton@localhost` | Sender of those emails. |
+| `BATON_TASK_EVENTS_KAFKA_BOOTSTRAP` | | Kafka brokers to publish [task events](/guides/agent-activity/#task-events-in-kafka) to. Unset: none are sent to Kafka. |
+| `BATON_TASK_EVENTS_KAFKA_TOPIC` | `baton.task-events` | Their topic. Records are keyed by task id. |
 | `BATON_SERVICE_TOKEN` | | Sent on `/internal/**` calls. |
 | `BATON_OIDC_ISSUER`, `BATON_OIDC_JWKS_URI`, `BATON_OIDC_AUDIENCE` | | As for the agent runtime. Without the JWKS URI every request is refused (503). |
 

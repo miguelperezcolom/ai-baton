@@ -65,13 +65,15 @@ public class TaskQueue {
     private final Map<String, Actor> pausing = new ConcurrentHashMap<>();
     private final Map<String, String> owners = new ConcurrentHashMap<>();
     private final Duration pauseWait;
+    private final TaskEvents events;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TaskQueue(TaskStore store, TurnRunner runner, AccountClient accounts, TaskNotifier notifier,
-                     UsageClient usage,
+                     UsageClient usage, TaskEvents events,
                      @Value("${baton.claude-code.tasks.max-queued:20}") int maxQueued,
                      @Value("${baton.claude-code.tasks.retry-busy:15s}") Duration retryBusy,
                      @Value("${baton.claude-code.tasks.pause-wait:2m}") Duration pauseWait) {
+        this.events = events;
         this.store = store;
         this.runner = runner;
         this.accounts = accounts;
@@ -86,6 +88,29 @@ public class TaskQueue {
     public TaskQueue(TaskStore store, TurnRunner runner, AccountClient accounts, TaskNotifier notifier,
                      UsageClient usage, int maxQueued, Duration retryBusy) {
         this(store, runner, accounts, notifier, usage, maxQueued, retryBusy, Duration.ofMinutes(2));
+    }
+
+    /** Publishing no events. */
+    public TaskQueue(TaskStore store, TurnRunner runner, AccountClient accounts, TaskNotifier notifier,
+                     UsageClient usage, int maxQueued, Duration retryBusy, Duration pauseWait) {
+        this(store, runner, accounts, notifier, usage, TaskEvents.none(), maxQueued, retryBusy, pauseWait);
+    }
+
+    /**
+     * Every change of a task goes through here: saved, and told to {@link TaskEvents}, which works out
+     * whether it is an event and publishes it.
+     */
+    private void persist(Task task) {
+        var before = store.get(task.account(), task.id()).orElse(null);
+        store.save(task);
+        events.changed(before, task);
+    }
+
+    /** A change of a running task that is not saved yet (its plan, its question): an event all the same. */
+    private void changedLive(Task task) {
+        if (task != null) {
+            events.changed(null, task);
+        }
     }
 
     /** Who did something to a task: its owner (or a service of theirs), or an activity administrator. */
@@ -172,7 +197,7 @@ public class TaskQueue {
                     false);
         }
         task = task.on(only);
-        store.save(task);
+        persist(task);
         log.info("Claude Code task {} queued: account={} caller={} promptChars={} model={} effort={} worktree={} "
                         + "repository={}", id, account.id(), origin.who(), message.length(), useModel, useEffort,
                 task.worktree(), only);
@@ -319,7 +344,7 @@ public class TaskQueue {
             var done = record(task, actor, "cancelled", null).ended(Task.State.CANCELLED,
                     task.state() == Task.State.PAUSED
                     ? "Cancelled while it was paused." : "Cancelled before it started.", null, null, clock.instant());
-            store.save(done);
+            persist(done);
             cancelled.remove(id);
             return Optional.of(done);
         }
@@ -344,7 +369,7 @@ public class TaskQueue {
             case QUEUED -> {
                 var paused = record(task, actor, "paused", null).paused("Paused before it started.",
                         task.usage(), null, clock.instant());
-                store.save(paused);
+                persist(paused);
                 return Optional.of(paused);
             }
             case RUNNING -> {
@@ -410,7 +435,7 @@ public class TaskQueue {
     /** Saves what a live update gave; when the run had just ended (none), what is stored stays. */
     private Task save(Task updated, Task fallback) {
         if (updated != null) {
-            store.save(updated);
+            persist(updated);
             return updated;
         }
         return fallback;
@@ -418,7 +443,7 @@ public class TaskQueue {
 
     private Task requeue(Task task, String next) {
         var queued = task.requeued(next);
-        store.save(queued);
+        persist(queued);
         enqueue(task.account(), task.id(), currentLimit(task.account()));
         log.info("Claude Code task {} queued again: account={}", task.id(), task.account());
         return queued;
@@ -463,7 +488,7 @@ public class TaskQueue {
             tasks.sort((a, b) -> a.created().compareTo(b.created()));
             for (var task : tasks) {
                 if (task.state() == Task.State.RUNNING) {
-                    store.save(task.ended(Task.State.INTERRUPTED, "baton-claude-code restarted while this "
+                    persist(task.ended(Task.State.INTERRUPTED, "baton-claude-code restarted while this "
                                     + "task ran. Its conversation is kept: resume it to continue.",
                             task.usage(), null, clock.instant()));
                     log.info("Claude Code task {} was running at shutdown: interrupted", task.id());
@@ -548,7 +573,7 @@ public class TaskQueue {
             }
             task = found.get().running(clock.instant());
             live.put(id, task);
-            store.save(task);
+            persist(task);
         }
         var tools = new ArrayList<String>(task.tools());
         var text = new StringBuilder();
@@ -573,8 +598,8 @@ public class TaskQueue {
                         } else if (event instanceof TurnEvent.Signal signal) {
                             var reading = reader.read(signal);
                             if (reading != null) {
-                                live.computeIfPresent(id, (k, t) -> t.planned(reading.done(), reading.total(),
-                                        reading.step(), reading.steps()));
+                                changedLive(live.computeIfPresent(id, (k, t) -> t.planned(reading.done(),
+                                        reading.total(), reading.step(), reading.steps())));
                             }
                             if (reader.question() != null) {
                                 live.computeIfPresent(id, (k, t) -> t.asking(reader.question()));
@@ -605,7 +630,7 @@ public class TaskQueue {
         } else if (pausedBy != null) {
             var paused = current.paused("Paused" + (pausedBy.who() == null ? "" : " by " + pausedBy.who())
                     + ". Resume it to carry on.", null, null, clock.instant());
-            store.save(paused);
+            persist(paused);
             live.remove(id);
             log.info("Claude Code task {} paused: account={} took={}s", id, accountId, paused.took().toSeconds());
         } else {
@@ -626,14 +651,14 @@ public class TaskQueue {
         }
         if (Duration.between(saved[0], clock.instant()).compareTo(SAVE_EVERY) >= 0) {
             saved[0] = clock.instant();
-            store.save(updated);
+            persist(updated);
         }
     }
 
     private void finish(Account account, Task task, Task.State state, String result, TurnEvent.Usage used,
                         Double cost) {
         var done = task.ended(state, result, used, cost, clock.instant());
-        store.save(done);
+        persist(done);
         live.remove(task.id());
         cancelled.remove(task.id());
         log.info("Claude Code task {} ended: account={} state={} needsInput={} took={}s tools={}", done.id(),
