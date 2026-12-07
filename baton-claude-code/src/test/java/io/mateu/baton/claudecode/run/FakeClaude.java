@@ -83,7 +83,7 @@ public final class FakeClaude {
                 case "$*" in *--resume*) mode=resume;; *) mode=new;; esac
                 case "$*" in *--mcp-config*mcp__baton__report_progress*) tools=tools;; *) tools=notools;; esac
                 echo '{"type":"system","subtype":"init","session_id":"s1","model":"m"}'
-                echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"mcp__baton__report_progress","input":{"done":0,"total":3,"step":"Reading the code"}}]}}'
+                echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"mcp__baton__report_progress","input":{"done":0,"total":3,"step":"Reading the code","steps":["Read the code","Fix the test","Check"]}}]}}'
                 echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"p1","content":"ok"}]}}'
                 echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"mvn test"}}]}}'
                 echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"ok"}]}}'

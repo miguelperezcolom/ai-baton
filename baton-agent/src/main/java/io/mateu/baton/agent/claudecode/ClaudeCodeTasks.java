@@ -416,6 +416,7 @@ public class ClaudeCodeTasks {
                 .append(t.hasNonNull("branch") ? " · branch `" + t.path("branch").asText() + "`" : "");
         if (t.hasNonNull("total")) {
             out.append("\n\nProgress: ").append(bar(t)).append(t.hasNonNull("step") ? " — " + t.path("step").asText() : "");
+            out.append(checklist(t));
         }
         if ("RUNNING".equals(t.path("state").asText()) || "PAUSED".equals(t.path("state").asText())) {
             if (t.hasNonNull("progress")) {
@@ -435,6 +436,22 @@ public class ClaudeCodeTasks {
             out.append("\n\n❓ It needs you: `/answer ").append(id).append(" <your answer>` and it carries on.");
         } else if ("PAUSED".equals(t.path("state").asText()) || "INTERRUPTED".equals(t.path("state").asText())) {
             out.append("\n\n`/resume ").append(id).append(" [instruction]` carries it on.");
+        }
+        return out.toString();
+    }
+
+    /** The plan's steps, when the task named them: ✅ done, ▶ the current one, ◻ still to do. */
+    static String checklist(JsonNode t) {
+        var steps = t.path("steps");
+        if (!steps.isArray() || steps.isEmpty()) {
+            return "";
+        }
+        int done = t.path("done").asInt(0);
+        var going = "RUNNING".equals(t.path("state").asText()) || "PAUSED".equals(t.path("state").asText());
+        var out = new StringBuilder("\n");
+        for (int i = 0; i < steps.size(); i++) {
+            var mark = i < done ? "✅" : i == done && going ? "▶" : "◻";
+            out.append('\n').append(mark).append(' ').append(steps.get(i).asText());
         }
         return out.toString();
     }

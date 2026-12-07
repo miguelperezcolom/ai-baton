@@ -11,7 +11,8 @@ import java.util.List;
  * Reads a run's progress from the tool calls that say how the work goes ({@link TurnEvent.Signal}):
  *
  * <ul>
- *   <li>Baton's {@code report_progress}: {@code done}, {@code total}, {@code step}, as said;</li>
+ *   <li>Baton's {@code report_progress}: {@code done}, {@code total}, {@code step} and, when given,
+ *       {@code steps} (the plan's step names), as said;</li>
  *   <li>Claude Code's {@code TodoWrite}: the whole list each time; done = the completed items,
  *       step = the one in progress;</li>
  *   <li>Claude Code's {@code TaskCreate}/{@code TaskUpdate}: one item at a time, numbered from 1
@@ -24,8 +25,15 @@ import java.util.List;
  */
 final class ProgressReader {
 
-    record Reading(Integer done, Integer total, String step) {
+    /** {@code steps}: the names of the plan's steps when the call gave them; null when it did not. */
+    record Reading(Integer done, Integer total, String step, List<String> steps) {
+
+        Reading(Integer done, Integer total, String step) {
+            this(done, total, step, null);
+        }
     }
+
+    private static final int STEPS_KEPT = 30;
 
     private record Item(String subject, String activeForm, String status) {
     }
@@ -87,7 +95,18 @@ final class ProgressReader {
             return null;
         }
         var step = in.path("step").asString("").strip();
-        return new Reading(Math.min(done, total), total, step.isEmpty() ? null : cut(step));
+        List<String> steps = null;
+        if (in.path("steps").isArray()) {
+            var named = new ArrayList<String>();
+            for (var s : in.path("steps")) {
+                var name = s.asString("").strip();
+                if (!name.isEmpty() && named.size() < STEPS_KEPT) {
+                    named.add(cut(name));
+                }
+            }
+            steps = named.isEmpty() ? null : List.copyOf(named);
+        }
+        return new Reading(Math.min(done, total), total, step.isEmpty() ? null : cut(step), steps);
     }
 
     private Reading fromItems() {
@@ -100,7 +119,9 @@ final class ProgressReader {
                 .or(() -> live.stream().filter(i -> !"completed".equals(i.status())).findFirst())
                 .map(i -> i.activeForm().isBlank() ? i.subject() : i.activeForm())
                 .orElse(null);
-        return new Reading(done, live.size(), now == null ? null : cut(now));
+        var steps = live.stream().limit(STEPS_KEPT).map(i -> cut(i.subject().isBlank() ? i.activeForm() : i.subject()))
+                .toList();
+        return new Reading(done, live.size(), now == null ? null : cut(now), steps);
     }
 
     private static String cut(String s) {

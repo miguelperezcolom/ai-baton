@@ -84,9 +84,16 @@ public class TurnRunner {
      *               run in the account's work tree (a chat turn, or a task from before task work trees)
      * @param model  {@code --model} for this run; null for the account's
      * @param effort {@code --effort} for this run; null for the account's
+     * @param repository the one repository (its directory) the task's work tree holds; null for all
      */
     public record Turn(String conversation, String message, String agentSystemPrompt, String caller,
-                       Integer timeoutMinutes, boolean task, String taskId, String model, String effort) {
+                       Integer timeoutMinutes, boolean task, String taskId, String model, String effort,
+                       String repository) {
+
+        public Turn(String conversation, String message, String agentSystemPrompt, String caller,
+                    Integer timeoutMinutes, boolean task, String taskId, String model, String effort) {
+            this(conversation, message, agentSystemPrompt, caller, timeoutMinutes, task, taskId, model, effort, null);
+        }
 
         /** With the account's own timeout. */
         public Turn(String conversation, String message, String agentSystemPrompt, String caller) {
@@ -166,7 +173,7 @@ public class TurnRunner {
             var problems = prepare(account, workspace);
             var directory = workspace.work();
             if (turn.taskId() != null) {
-                problems.addAll(workspace.prepareTask(account, turn.taskId()));
+                problems.addAll(workspace.prepareTask(account, turn.taskId(), turn.repository()));
                 directory = workspace.taskTree(turn.taskId());
             }
             for (var problem : problems) {

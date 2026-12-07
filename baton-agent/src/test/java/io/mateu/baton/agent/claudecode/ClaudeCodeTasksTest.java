@@ -55,7 +55,7 @@ class ClaudeCodeTasksTest {
                 answer = "{\"error\":\"Task 00ff00ff has ended (done): there is nothing to pause.\"}";
             } else if (path.endsWith("/q1")) {
                 answer = "{\"id\":\"q1\",\"state\":\"DONE\",\"title\":\"Bump\",\"seconds\":5,\"toolsUsed\":1,"
-                        + "\"done\":3,\"total\":3,\"step\":\"Done\",\"needsInput\":true,"
+                        + "\"done\":3,\"total\":3,\"step\":\"Done\",\"needsInput\":true,\"steps\":[\"Read\",\"Fix\",\"Test\"],"
                         + "\"question\":\"Which version?\",\"result\":\"Which version?\"}";
             } else if (path.endsWith("/cancel")) {
                 status = 202;
@@ -156,7 +156,7 @@ class ClaudeCodeTasksTest {
     }
 
     @Test
-    void pause_resume_and_answer_a_task() {
+    void pause_resume_and_answer_a_task() throws Exception {
         var tasks = new ClaudeCodeTasks();
         assertTrue(tasks.handle(config, "Bearer ana", "/pause ab12cd34").orElseThrow()
                 .startsWith("Pausing task `ab12cd34` at its next safe point"));
@@ -179,6 +179,10 @@ class ClaudeCodeTasksTest {
         var asked = tasks.handle(config, "Bearer ana", "/tasks q1").orElseThrow();
         assertTrue(asked.contains("❓ needs you"), asked);
         assertTrue(asked.contains("Progress: ▰▰▰▰▰▰▰▰ 3/3 — Done"), asked);
+        assertTrue(asked.contains("\n\n✅ Read\n✅ Fix\n✅ Test"), asked);
+        var running = ClaudeCodeTasks.checklist(new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                "{\"state\":\"RUNNING\",\"done\":1,\"steps\":[\"Read\",\"Fix\",\"Test\"]}"));
+        assertEquals("\n\n✅ Read\n▶ Fix\n◻ Test", running);
         assertTrue(asked.endsWith("`/answer q1 <your answer>` and it carries on."), asked);
         assertEquals("Say which task: `/pause <id>`. `/tasks` lists them.",
                 tasks.handle(config, "Bearer ana", "/pause").orElseThrow());

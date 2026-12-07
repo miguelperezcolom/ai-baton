@@ -13,7 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The tools a background task's Claude Code gets to say how its work goes: {@code report_progress}
- * ({@code done}, {@code total}, {@code step}) and {@code needs_input} ({@code question}).
+ * ({@code done}, {@code total}, {@code step} and, optionally, {@code steps}: the plan's step names)
+ * and {@code needs_input} ({@code question}). The system prompt makes the plan mandatory.
  *
  * <p><b>Why tools of our own.</b> Claude Code's own task list ({@code TodoWrite}, or
  * {@code TaskCreate}/{@code TaskUpdate}) would cost nothing, and it is read when it is there; but
@@ -45,9 +46,11 @@ public class TaskTools {
     /** What a task's Claude Code is told, appended to the system prompt. */
     public static final String SYSTEM_PROMPT = """
             You are running as a background task: nobody watches live, and the user follows it on \
-            a progress bar. Once you know the steps, call report_progress with done=0, the total \
-            and the first step; call it again each time a step finishes (done = steps finished, \
-            step = what you are doing now). Keep total stable unless the plan really changes. \
+            a progress bar and a checklist. Before doing any work, always make a short plan of 1 to \
+            10 steps, even for a small task, and right away call report_progress with done=0, the \
+            total, steps (the short name of each step, in order) and step (the first one). Call it \
+            again each time a step finishes (done = steps finished, step = what you are doing now). \
+            If the plan changes, call it with the new total and steps. \
             If you cannot go on without a decision only the user can make, call needs_input with \
             the question, then end your turn: the user's answer will come as the next message. \
             Do not ask when a sensible default exists; say what you chose instead.""";

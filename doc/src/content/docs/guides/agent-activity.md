@@ -16,19 +16,35 @@ ones, its result or its question, what it cost, its history, and the buttons **P
 The same is in the chat with a Claude Code agent: `/tasks`, `/pause <id>`, `/resume <id>
 [instruction]`, `/answer <id> <answer>`, `/cancel <id>` and `/remove <id>`.
 
+## New task
+
+**New task**, at the bottom of the page, asks for a task without opening a chat: choose one of your
+Claude Code accounts, optionally one of its repositories (it is chosen for you when the account has
+only one; empty means all of them), the model and effort (they start as the account's), and say
+what to do. It is queued exactly as `/task` in the chat queues it, with your own token, so the same
+rules, notifications and progress apply, and the page shows it at once.
+
+Only your own accounts are offered, and `baton-claude-code` checks it again: asking a task of
+someone else's Claude Code is refused, activity administrators included.
+
 ## Progress
 
 A task's Claude Code is given two tools of its own and a paragraph of system prompt saying when to
 use them:
 
-- `report_progress(done, total, step)`: once it knows the steps, and again each time one finishes;
+- `report_progress(done, total, step, steps)`: **before any work**, with a short plan of 1 to 10
+  steps (even for a small task): `done=0`, the `total`, the `steps` by name and the first `step`;
+  again each time a step finishes; and with the new `steps` if the plan changes. `steps` is
+  optional after the first call;
 - `needs_input(question)`: when it cannot go on without a decision only you can make.
 
 Baton reads both from Claude Code's own output as they happen. When Claude Code keeps a task list
 of its own (`TodoWrite`, or `TaskCreate` and `TaskUpdate`), that is read too, at no cost; the CLI
 version the image installs does not offer them to `claude -p`, which is why the tools exist.
 
-A task with no plan yet shows a moving bar while it runs. When it finishes the bar is full.
+A task with no plan yet shows a moving bar while it runs. When it finishes the bar is full. When
+the plan names its steps, the details show them as a checklist: ✅ done, ▶ the one it is on, ◻ still
+to do (in the chat, `/tasks <id>`). A plan read from Claude Code's own task list is shown the same way.
 
 ## Pause and resume
 

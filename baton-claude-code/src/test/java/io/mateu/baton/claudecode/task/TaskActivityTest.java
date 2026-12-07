@@ -67,6 +67,8 @@ class TaskActivityTest {
         assertThat(done.done()).isEqualTo(3);
         assertThat(done.total()).isEqualTo(3);
         assertThat(done.step()).isEqualTo("Fixing the test");
+        // Named in the first report, kept by the next one, which did not repeat them.
+        assertThat(done.steps()).containsExactly("Read the code", "Fix the test", "Check");
         assertThat(done.tools()).containsExactly("Progress 0/3: Reading the code", "Running mvn test",
                 "Progress 2/3: Fixing the test");
         assertThat(done.needsInput()).isFalse();

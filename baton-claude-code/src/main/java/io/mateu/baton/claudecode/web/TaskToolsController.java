@@ -95,8 +95,9 @@ public class TaskToolsController {
     private static Map<String, Object> reportProgress() {
         return Map.of(
                 "name", "report_progress",
-                "description", "Tells the user how far along this background task is. Call it once the "
-                        + "steps are known (done=0) and again each time a step finishes.",
+                "description", "Tells the user how far along this background task is. Call it before any "
+                        + "work with your plan (done=0, total, steps), again each time a step finishes, and "
+                        + "with the new steps if the plan changes.",
                 "inputSchema", Map.of(
                         "type", "object",
                         "properties", Map.of(
@@ -105,7 +106,11 @@ public class TaskToolsController {
                                 "total", Map.of("type", "integer", "minimum", 1,
                                         "description", "Steps in the plan."),
                                 "step", Map.of("type", "string",
-                                        "description", "What you are doing now, in a few words.")),
+                                        "description", "What you are doing now, in a few words."),
+                                "steps", Map.of("type", "array", "items", Map.of("type", "string"),
+                                        "description", "The plan: a short name for each step, in order "
+                                                + "(as many as total). Optional after the first call while "
+                                                + "the plan does not change.")),
                         "required", List.of("done", "total", "step")));
     }
 
