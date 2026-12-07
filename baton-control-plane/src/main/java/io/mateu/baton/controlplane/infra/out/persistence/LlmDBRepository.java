@@ -35,6 +35,7 @@ public class LlmDBRepository implements LlmRepository {
         e.setCredential(llm.getCredential().cipherText());
         e.setEnabled(llm.getEnabled().value());
         e.setCreated(llm.getCreated().value());
+        e.workloadIdentity(llm.getWorkloadIdentity());
         entities.save(e);
         return llm;
     }
@@ -69,6 +70,7 @@ public class LlmDBRepository implements LlmRepository {
                 new SamplingOptions(e.getTemperature(), e.getMaxTokens()),
                 new Credential(e.getCredential()),
                 new Enabled(e.isEnabled()),
-                new Time(e.getCreated()));
+                new Time(e.getCreated()),
+                e.workloadIdentity());
     }
 }

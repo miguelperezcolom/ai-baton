@@ -39,10 +39,43 @@ public class LlmEntity {
     String credential;
     boolean enabled;
     LocalDateTime created;
+    /** {@code WORKLOAD_IDENTITY}, or null for the API key. */
+    String auth;
+    String wifOrganizationId;
+    String wifFederationRuleId;
+    String wifServiceAccountId;
+    String wifWorkspaceId;
+    @Column(length = 1024)
+    String wifIdentityTokenFile;
+
+    static final String WORKLOAD_IDENTITY = "WORKLOAD_IDENTITY";
+
+    /** The entry's workload identity, or null when it pays with its API key. */
+    io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity workloadIdentity() {
+        return WORKLOAD_IDENTITY.equals(auth)
+                ? new io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity(
+                        wifOrganizationId, wifFederationRuleId, wifServiceAccountId, wifWorkspaceId,
+                        wifIdentityTokenFile)
+                : null;
+    }
+
+    void workloadIdentity(io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity wif) {
+        // The fields are kept when switching back to the key, like the key is kept while the
+        // entry uses workload identity: flipping the choice twice loses nothing.
+        auth = wif == null ? null : WORKLOAD_IDENTITY;
+        if (wif != null) {
+            wifOrganizationId = wif.organizationId();
+            wifFederationRuleId = wif.federationRuleId();
+            wifServiceAccountId = wif.serviceAccountId();
+            wifWorkspaceId = wif.workspaceId();
+            wifIdentityTokenFile = wif.identityTokenFile();
+        }
+    }
 
     @Override
     public String toString() {
         return "LlmEntity[" + id + " " + provider + "/" + model
-                + (credential != null && !credential.isBlank() ? " credential=set" : " credential=unset") + "]";
+                + (WORKLOAD_IDENTITY.equals(auth) ? " workload-identity"
+                        : credential != null && !credential.isBlank() ? " credential=set" : " credential=unset") + "]";
     }
 }

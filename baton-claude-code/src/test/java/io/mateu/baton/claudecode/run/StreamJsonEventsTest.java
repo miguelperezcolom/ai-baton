@@ -55,4 +55,31 @@ class StreamJsonEventsTest {
         var tool = (TurnEvent.Tool) StreamJsonEvents.parse(line).getFirst();
         assertThat(tool.summary()).hasSize(160).endsWith("…");
     }
+
+    @Test
+    void the_tools_that_say_how_the_work_goes_are_also_signals() {
+        assertThat(StreamJsonEvents.parse("""
+                {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1",\
+                "name":"mcp__baton__report_progress","input":{"done":1,"total":3,"step":"Testing"}}]}}"""))
+                .extracting(TurnEvent::type).containsExactly("tool", "signal");
+        var tool = (TurnEvent.Tool) StreamJsonEvents.parse("""
+                {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1",\
+                "name":"mcp__baton__report_progress","input":{"done":1,"total":3,"step":"Testing"}}]}}""").getFirst();
+        assertThat(tool.summary()).isEqualTo("Progress 1/3: Testing");
+        assertThat(StreamJsonEvents.parse("""
+                {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"TodoWrite","input":{"todos":[]}}]}}"""))
+                .extracting(TurnEvent::type).containsExactly("tool", "signal");
+        assertThat(StreamJsonEvents.parse("""
+                {"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"""))
+                .extracting(TurnEvent::type).containsExactly("tool");
+    }
+
+    @Test
+    void counts_the_tool_results_a_line_carries() {
+        assertThat(StreamJsonEvents.toolResults("""
+                {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a"},\
+                {"type":"tool_result","tool_use_id":"b"}]}}""")).isEqualTo(2);
+        assertThat(StreamJsonEvents.toolResults("{\"type\":\"assistant\",\"message\":{}}")).isZero();
+        assertThat(StreamJsonEvents.toolResults("not json \"tool_result\"")).isZero();
+    }
 }

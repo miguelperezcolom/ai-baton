@@ -54,8 +54,13 @@ public final class StreamJsonEvents {
                         events.add(new TurnEvent.Text(text));
                     }
                 }
-                case "tool_use" -> events.add(new TurnEvent.Tool(text(part, "name"),
-                        summary(text(part, "name"), part.path("input"))));
+                case "tool_use" -> {
+                    var name = text(part, "name");
+                    events.add(new TurnEvent.Tool(name, summary(name, part.path("input"))));
+                    if (TaskTools.isSignal(name)) {
+                        events.add(new TurnEvent.Signal(name, part.path("input")));
+                    }
+                }
                 default -> {
                 }
             }
@@ -78,6 +83,32 @@ public final class StreamJsonEvents {
                 node.path("duration_ms").asLong(0), node.path("num_turns").asInt(0));
     }
 
+    /**
+     * How many tool results a line carries: a {@code user} message answering tool calls. Between
+     * a tool call and its result the tool is still at work, so this is how a pause finds a point
+     * where nothing is half done.
+     */
+    public static int toolResults(String line) {
+        if (line == null || !line.contains("\"tool_result\"")) {
+            return 0;
+        }
+        try {
+            var node = JSON.readTree(line);
+            if (!"user".equals(text(node, "type"))) {
+                return 0;
+            }
+            int n = 0;
+            for (var part : node.path("message").path("content")) {
+                if ("tool_result".equals(text(part, "type"))) {
+                    n++;
+                }
+            }
+            return n;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     /** "Editing src/Foo.java", "Running mvn test": what the tool is doing, in a line. */
     static String summary(String tool, JsonNode input) {
         var s = switch (tool) {
@@ -89,7 +120,10 @@ public final class StreamJsonEvents {
             case "Glob" -> "Listing " + text(input, "pattern");
             case "WebFetch" -> "Fetching " + text(input, "url");
             case "WebSearch" -> "Searching the web for " + text(input, "query");
-            case "TodoWrite" -> "Updating its plan";
+            case "TodoWrite", "TaskCreate", "TaskUpdate" -> "Updating its plan";
+            case TaskTools.REPORT_PROGRESS -> "Progress " + text(input, "done") + "/" + text(input, "total")
+                    + ": " + text(input, "step");
+            case TaskTools.NEEDS_INPUT -> "Asking: " + text(input, "question");
             case "Task" -> "Delegating: " + text(input, "description");
             default -> "Using " + tool;
         };

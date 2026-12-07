@@ -37,6 +37,21 @@ credentialEnv: ANTHROPIC_API_KEY
 enabled: true
 ```
 
+The same model paid for with [Anthropic workload identity](/catalogues/models/#anthropic-workload-identity)
+instead of a key:
+
+```yaml
+kind: llm
+id: claude
+provider: ANTHROPIC
+model: claude-sonnet-5-5
+workloadIdentity:
+  organizationId: 5f0c3a52-8a51-4a43-9d0e-6a1d2f6b9c11
+  federationRuleId: fdrl_...
+  workspaceId: wrkspc_...           # when the rule covers more than one workspace
+  identityTokenFile: /var/run/secrets/anthropic/token   # the default
+```
+
 ## Baton GitOps mcp example
 
 ```yaml

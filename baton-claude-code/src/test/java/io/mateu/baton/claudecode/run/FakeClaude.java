@@ -40,6 +40,50 @@ public final class FakeClaude {
                 """);
     }
 
+    /**
+     * A task that plans: reports progress 0/3, uses a tool, reports 2/3 and ends with the answer
+     * it was given as a prompt (so a test chooses whether it ends on a question). Says whether it
+     * was resumed and whether it got the task tools (--mcp-config) in the answer's first word.
+     */
+    public static Path planning(Path dir) throws IOException {
+        return script(dir, "claude-planning", planningScript());
+    }
+
+    public static String planningScript() {
+        return """
+                #!/bin/sh
+                prompt=$(cat)
+                case "$*" in *--resume*) mode=resume;; *) mode=new;; esac
+                case "$*" in *--mcp-config*mcp__baton__report_progress*) tools=tools;; *) tools=notools;; esac
+                echo '{"type":"system","subtype":"init","session_id":"s1","model":"m"}'
+                echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p1","name":"mcp__baton__report_progress","input":{"done":0,"total":3,"step":"Reading the code"}}]}}'
+                echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"p1","content":"ok"}]}}'
+                echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"mvn test"}}]}}'
+                echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"ok"}]}}'
+                echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"p2","name":"mcp__baton__report_progress","input":{"done":2,"total":3,"step":"Fixing the test"}}]}}'
+                echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"p2","content":"ok"}]}}'
+                printf '{"type":"result","subtype":"success","is_error":false,"result":"%s %s %s","session_id":"s1","num_turns":3,"duration_ms":5,"total_cost_usd":0.02,"usage":{"input_tokens":10,"output_tokens":5}}\n' "$mode" "$tools" "$prompt"
+                """;
+    }
+
+    /**
+     * Starts a tool that takes a second (it writes {@code tool-finished} in HOME when it is done),
+     * answers it, then works on until it is stopped: a pause asked for during the tool must let it
+     * finish.
+     */
+    public static Path working(Path dir) throws IOException {
+        return script(dir, "claude-working", """
+                #!/bin/sh
+                cat > /dev/null
+                echo '{"type":"system","subtype":"init","session_id":"s1","model":"m"}'
+                echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"sleep 1"}}]}}'
+                sleep 1
+                touch "$HOME/tool-finished"
+                echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":"ok"}]}}'
+                sleep 30
+                """);
+    }
+
     /** Fails before saying anything. */
     public static Path failing(Path dir) throws IOException {
         return script(dir, "claude-failing", """

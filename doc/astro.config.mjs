@@ -92,6 +92,7 @@ export default defineConfig({
 					label: 'Guides',
 					items: [
 						{ label: 'Conversations and state', slug: 'guides/conversations-and-state' },
+						{ label: 'Agent activity', slug: 'guides/agent-activity' },
 						{ label: 'Routes, guardrails and budgets', slug: 'guides/routing-guardrails-budgets' },
 						{ label: 'GitOps', slug: 'guides/gitops' },
 						{ label: 'Security', slug: 'guides/security' },

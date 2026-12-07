@@ -90,23 +90,32 @@ In the chat with a Claude Code agent:
 | Message | What it does |
 |---|---|
 | `/task <what to do>` | Queues the task and answers at once with its id. |
-| `/tasks` | The latest tasks: state, time, and what each running one is doing now. |
-| `/tasks <id>` | One task, with Claude Code's answer when it has ended. |
-| `/cancel <id>` | Cancels a waiting task, or stops a running one. |
+| `/tasks` | The latest tasks: state, progress, time, and what each running one is doing now. |
+| `/tasks <id>` | One task, with Claude Code's answer, or its question, when it has ended. |
+| `/pause <id>` | Stops a running task at its next safe point, keeping its conversation; a waiting one is set aside. |
+| `/resume <id> [instruction]` | Puts a paused (or interrupted) task back in the queue, to carry on in the same conversation. |
+| `/answer <id> <answer>` | Answers the question a task ended with; it carries on in the same conversation. |
+| `/cancel <id>` | Cancels a waiting or paused task, or stops a running one. |
 
 - An account's tasks run **one after another**, because they share its work tree. A chat turn can
   still run beside one.
 - Each task is a Claude Code session of its own, in the same workspace and with the same settings
   as a chat turn, and with its own time limit (`taskTimeoutMinutes`).
-- When a task ends, the account's `notifyEmail` and `notifyUrl` are told. The webhook body is JSON
-  with `text` (what Slack shows), `id`, `state`, `title`, `seconds` and `result`, up to 3,000
-  characters.
+- When a task ends, or ends needing you, the account's `notifyEmail` and `notifyUrl` are told. The
+  webhook body is JSON with `text` (what Slack shows), `id`, `state`, `title`, `seconds`, `result`,
+  `needsInput` and, when it asks, `question`, each up to 3,000 characters.
+- A task reports its progress: it is given two tools of its own, `report_progress` and
+  `needs_input`, and a paragraph of system prompt saying when to use them. See
+  [Agent activity](/guides/agent-activity/).
 - Tasks are kept on the account's volume (`/workspaces/{account}/tasks`). After a restart, waiting
-  tasks run again and a task that was running is marked *interrupted*. Its session is kept.
+  tasks run again and a task that was running is marked *interrupted*. Its session is kept:
+  `/resume <id>` continues it.
 - Usage is recorded when a task ends, against the agent it was asked through.
 - Programs can use the same tasks over HTTP, through the agent runtime's chat endpoints (the
   commands above) or, inside the cluster, `baton-claude-code`'s `/accounts/{id}/tasks` (see
   [HTTP endpoints](/reference/http-api/)).
+- The console's **Activity** page shows your tasks, with a progress bar each, and pauses, resumes,
+  answers and cancels them.
 
 ## Remote Control
 

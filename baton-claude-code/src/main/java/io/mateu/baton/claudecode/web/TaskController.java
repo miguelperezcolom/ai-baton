@@ -15,18 +15,30 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Background tasks of an account: {@code /accounts/{account}/tasks}. Same rule as a turn: the
  * caller's own token, and only the account's owner (or a service, when the account allows it).
+ * An activity administrator ({@code baton.claude-code.activity-admin-role}) may also look at any
+ * account's tasks and pause, resume or cancel them, and each of those is recorded in the task as
+ * theirs; asking for a task and answering one stay the owner's.
  *
  * <ul>
  *   <li>{@code POST /tasks} {@code {"message", "conversation"?, "systemPrompt"?, "agentId"?, "llmId"?, "model"?}}
  *       queues one and answers at once (202) with it and how many are ahead;</li>
  *   <li>{@code GET /tasks} lists them, newest first, without their results;</li>
  *   <li>{@code GET /tasks/{id}} is one, with its result;</li>
- *   <li>{@code POST /tasks/{id}/cancel} cancels one waiting or stops one running.</li>
+ *   <li>{@code POST /tasks/{id}/cancel} cancels one waiting or paused, or stops one running;</li>
+ *   <li>{@code POST /tasks/{id}/pause} sets one waiting aside, or stops one running at its next
+ *       safe point, keeping its conversation;</li>
+ *   <li>{@code POST /tasks/{id}/resume} {@code {"message"?}} queues a paused or interrupted one
+ *       again, to continue its conversation (told "Carry on where you left off." by default);</li>
+ *   <li>{@code POST /tasks/{id}/answer} {@code {"message"}} answers the question one ended with:
+ *       queued again, to continue its conversation with the answer.</li>
  * </ul>
+ *
+ * A pause, resume or answer that does not fit the task's state is refused with 409.
  */
 @RestController
 @RequestMapping("/accounts/{accountId}/tasks")
@@ -44,17 +56,27 @@ public class TaskController {
                               String llmId, String model) {
     }
 
-    /** A task as the API shows it: no system prompt, and the result only when asked for one task. */
-    public record TaskView(String id, String state, String title, String conversation, Instant created,
-                           Instant started, Instant ended, long seconds, String progress, int toolsUsed,
-                           List<String> lastTools, String result, Integer ahead) {
+    /** A resume's instruction or an answer. */
+    public record FollowUp(String message) {
+    }
 
-        static TaskView of(Task t, boolean withResult, Integer ahead) {
+    /**
+     * A task as the API shows it: no system prompt, and the result and history only when asked for
+     * one task. {@code done}/{@code total} are null while it has no plan.
+     */
+    public record TaskView(String id, String account, String owner, String state, String title, String conversation,
+                           Instant created, Instant started, Instant ended, long seconds, String progress,
+                           int toolsUsed, List<String> lastTools, String result, Integer ahead, Integer done,
+                           Integer total, String step, boolean needsInput, String question, int runs,
+                           Double costUsd, List<Task.Action> history) {
+
+        public static TaskView of(Task t, boolean withResult, Integer ahead) {
             var tools = t.tools();
-            return new TaskView(t.id(), t.state().name(), t.title(), t.conversation(), t.created(), t.started(),
-                    t.ended(), t.took().toSeconds(), t.progress(), tools.size(),
+            return new TaskView(t.id(), t.account(), t.owner(), t.state().name(), t.title(), t.conversation(),
+                    t.created(), t.started(), t.ended(), t.took().toSeconds(), t.progress(), tools.size(),
                     tools.subList(Math.max(0, tools.size() - 10), tools.size()),
-                    withResult ? t.result() : null, ahead);
+                    withResult ? t.result() : null, ahead, t.done(), t.total(), t.step(), t.needsInput(),
+                    t.question(), t.runs(), t.totalCostUsd(), withResult ? t.history() : null);
         }
     }
 
@@ -84,7 +106,7 @@ public class TaskController {
     @GetMapping
     public ResponseEntity<?> list(@PathVariable("accountId") String accountId,
                                   @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        var allowed = turns.authorize(accountId, authorization);
+        var allowed = turns.authorize(accountId, authorization, true);
         if (allowed.problem() != null) {
             return allowed.problem();
         }
@@ -94,24 +116,68 @@ public class TaskController {
     @GetMapping("/{taskId}")
     public ResponseEntity<?> get(@PathVariable("accountId") String accountId, @PathVariable("taskId") String taskId,
                                  @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        var allowed = turns.authorize(accountId, authorization);
+        var allowed = turns.authorize(accountId, authorization, true);
         if (allowed.problem() != null) {
             return allowed.problem();
         }
         return queue.get(accountId, taskId)
                 .<ResponseEntity<?>>map(t -> ResponseEntity.ok(TaskView.of(t, true, null)))
-                .orElseGet(() -> TurnController.refuse(HttpStatus.NOT_FOUND, "No task " + taskId + ".").problem());
+                .orElseGet(() -> notFound(taskId));
     }
 
     @PostMapping("/{taskId}/cancel")
     public ResponseEntity<?> cancel(@PathVariable("accountId") String accountId, @PathVariable("taskId") String taskId,
                                     @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
-        var allowed = turns.authorize(accountId, authorization);
+        return act(accountId, taskId, authorization, true, actor -> queue.cancel(accountId, taskId, actor));
+    }
+
+    @PostMapping("/{taskId}/pause")
+    public ResponseEntity<?> pause(@PathVariable("accountId") String accountId, @PathVariable("taskId") String taskId,
+                                   @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        return act(accountId, taskId, authorization, true, actor -> queue.pause(accountId, taskId, actor));
+    }
+
+    @PostMapping("/{taskId}/resume")
+    public ResponseEntity<?> resume(@PathVariable("accountId") String accountId, @PathVariable("taskId") String taskId,
+                                    @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                                    @RequestBody(required = false) FollowUp request) {
+        return act(accountId, taskId, authorization, true,
+                actor -> queue.resume(accountId, taskId, request == null ? null : request.message(), actor));
+    }
+
+    /** The owner's alone: an answer speaks for them, in their own Claude Code conversation. */
+    @PostMapping("/{taskId}/answer")
+    public ResponseEntity<?> answer(@PathVariable("accountId") String accountId, @PathVariable("taskId") String taskId,
+                                    @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+                                    @RequestBody(required = false) FollowUp request) {
+        if (request == null || request.message() == null || request.message().isBlank()) {
+            var allowed = turns.authorize(accountId, authorization);
+            return allowed.problem() != null ? allowed.problem()
+                    : TurnController.refuse(HttpStatus.BAD_REQUEST, "An answer needs a message.").problem();
+        }
+        return act(accountId, taskId, authorization, false,
+                actor -> queue.answer(accountId, taskId, request.message(), actor));
+    }
+
+    private ResponseEntity<?> act(String accountId, String taskId, String authorization, boolean adminMay,
+                                  java.util.function.Function<TaskQueue.Actor, Optional<Task>> action) {
+        var allowed = turns.authorize(accountId, authorization, adminMay);
         if (allowed.problem() != null) {
             return allowed.problem();
         }
-        return queue.cancel(accountId, taskId)
-                .<ResponseEntity<?>>map(t -> ResponseEntity.accepted().body(TaskView.of(t, false, null)))
-                .orElseGet(() -> TurnController.refuse(HttpStatus.NOT_FOUND, "No task " + taskId + ".").problem());
+        try {
+            return action.apply(new TaskQueue.Actor(allowed.who(), allowed.admin()))
+                    .<ResponseEntity<?>>map(t -> ResponseEntity.accepted().body(TaskView.of(t, false,
+                            t.state() == Task.State.QUEUED ? queue.ahead(accountId, t) : null)))
+                    .orElseGet(() -> notFound(taskId));
+        } catch (TaskQueue.ConflictException e) {
+            return TurnController.refuse(HttpStatus.CONFLICT, e.getMessage()).problem();
+        } catch (IllegalArgumentException e) {
+            return TurnController.refuse(HttpStatus.BAD_REQUEST, e.getMessage()).problem();
+        }
+    }
+
+    private static ResponseEntity<?> notFound(String taskId) {
+        return TurnController.refuse(HttpStatus.NOT_FOUND, "No task " + taskId + ".").problem();
     }
 }

@@ -20,6 +20,8 @@ description: "Common problems running Baton, what causes them and how to fix the
 | The answer is a sentence about a model, budget or agent instead of an answer | The control plane refused the request (HTTP 409) and the runtime shows why: the agent's model is missing or has no key, a budget is spent, or the agent is disabled. Fix the entry it names. |
 | Answers are slow or poor with the local model | `qwen2.5:3b` runs on the CPU and is small. Use a bigger model, or Claude or OpenAI. See [Quickstart](/guides/quickstart/#using-claude-instead-of-the-local-model). |
 | The call fails after some minutes | One model call may take at most `BATON_LLM_TIMEOUT` (default `PT5M`). Raise it for slow local hardware. |
+| "uses workload identity, and its token file … cannot be read" | The agent pod has no token at the path the model's entry names (default `/var/run/secrets/anthropic/token`). Mount a projected service account token there. See [Anthropic workload identity](/catalogues/models/#anthropic-workload-identity). |
+| A model with workload identity answers 401 or 403 | Anthropic refused the token exchange: the token's issuer, subject or audience does not match the federation rule, or the rule covers more than one workspace and the entry names none. Check the rule on Anthropic's side and the entry's `workspaceId`. |
 | The agent does not use a tool or source | Check **Preview resolved configuration** on the agent: disabled or unreachable entries are dropped with a warning. Then improve the tool's or source's description, which is what the model reads. |
 | An MCP server's tools are missing | The runtime opens a new connection per prompt and skips a server that does not connect within 5 seconds. Use **Test connection** on the server's entry. |
 
@@ -35,7 +37,13 @@ description: "Common problems running Baton, what causes them and how to fix the
 | A task stays queued | The account's tasks run one after another; `/tasks` shows which one is running. When the account is at `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT`, a task waits for a free slot. |
 | `/remote on` says it needs a sign-in, or `/remote` shows *failed* | Remote Control needs a claude.ai sign-in (Pro, Max, Team or Enterprise), not the token: `/login`, open the address, then `/login <code>` with the whole code, `#` included. *Failed* shows its last lines; `/remote on` tries again. |
 | A plugin or skill is missing | `/extensions` installs them now and lists what failed. A plugin is `name@marketplace` with the marketplace's own name (`anthropics/claude-code` is `claude-code-plugins`), and its marketplace must be listed too. A private skills repository needs the account's GitHub token. |
-| A task is marked interrupted | `baton-claude-code` restarted while it ran. Its session is kept: ask again in the chat to continue. |
+| A task is marked interrupted | `baton-claude-code` restarted while it ran. Its session is kept: `/resume <id>` (or **Resume** in Activity) continues it. |
+| A task's bar never moves, or stays indeterminate | The task has not reported a plan. Claude Code is asked to call `report_progress`, but a short task may finish without it. If it never does, check that the CLI reaches `BATON_CLAUDE_CODE_TASK_TOOLS_URL` (the service's own port, from inside its container). |
+| "Pausing at the next safe point…" for a long time | A tool is at work (a build, a test run) and the pause waits for it, at most `BATON_CLAUDE_CODE_TASK_PAUSE_WAIT` (2 min). Cancel stops it at once. |
+| Pause or resume answers 409 | The task is not in a state for it: only a waiting or running task can be paused, only a paused or interrupted one resumed, and only one marked *needs you* answered. |
+| Activity is empty though tasks run | It shows the tasks of the accounts you own, matched by the token's `preferred_username` or `sub` against the account's `owner`. Tasks asked through someone else's account are theirs. |
+| **All agents** is missing, or answers 403 | It needs `baton-activity-admin`; `baton-admin` is not enough. In a realm imported before this role existed, add it in Keycloak and give it to whoever does support. |
+| An administrator cannot answer a task | On purpose: an answer speaks for the owner in their own Claude Code. Pause, resume or cancel it, or ask the owner. |
 | A private repository is not cloned | Set the account's GitHub token, and check the service's log: a clone that fails is reported in the first answer, not retried until the next turn. |
 
 ## APIs as MCP

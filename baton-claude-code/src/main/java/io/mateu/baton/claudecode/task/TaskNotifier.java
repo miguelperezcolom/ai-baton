@@ -17,12 +17,14 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 
 /**
- * Tells the account's owner that a task ended, the ways the account asks for: a POST to its webhook
+ * Tells the account's owner that a task ended, or that it needs them (it ended with a question for
+ * them), the ways the account asks for: a POST to its webhook
  * and an email. Best effort: a notification that fails is logged, never retried, and never changes
  * the task.
  *
  * <p>The webhook body is JSON with {@code text} (what Slack and Mattermost incoming webhooks show)
- * and the task's id, state, title, duration and result.
+ * and the task's id, state, title, duration and result, and {@code needsInput} and {@code question}
+ * when it asks something.
  */
 @Component
 @Slf4j
@@ -54,6 +56,9 @@ public class TaskNotifier {
     }
 
     static String headline(Task task) {
+        if (task.needsInput()) {
+            return "Claude Code task " + task.id() + " needs you (" + minutes(task) + "): " + task.title();
+        }
         var verb = switch (task.state()) {
             case DONE -> "finished";
             case FAILED -> "failed";
@@ -73,13 +78,18 @@ public class TaskNotifier {
 
     private void webhook(String url, Task task) {
         var body = new LinkedHashMap<String, Object>();
-        body.put("text", headline(task) + "\n\n" + excerpt(task.result()));
+        body.put("text", headline(task) + "\n\n" + excerpt(task.needsInput() && task.question() != null
+                ? task.question() : task.result()));
         body.put("id", task.id());
         body.put("account", task.account());
         body.put("state", task.state().name());
         body.put("title", task.title());
         body.put("seconds", task.took().toSeconds());
         body.put("result", excerpt(task.result()));
+        body.put("needsInput", task.needsInput());
+        if (task.needsInput()) {
+            body.put("question", excerpt(task.question()));
+        }
         try {
             var response = http.send(HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(10))
@@ -110,7 +120,9 @@ public class TaskNotifier {
             message.setSubject("[Baton] " + headline(task));
             message.setText("Task: " + task.title() + "\nState: " + task.state() + "\nTook: " + minutes(task)
                     + "\nTools used: " + task.tools().size() + "\n\n" + (task.result() == null ? "" : task.result())
-                    + "\n\nIn the chat: /tasks " + task.id());
+                    + (task.needsInput() ? "\n\nIt asks: " + task.question() + "\n\nIn the chat: /answer "
+                    + task.id() + " <your answer>, or answer it in the console (Activity)."
+                    : "\n\nIn the chat: /tasks " + task.id()));
             sender.send(message);
         } catch (Exception e) {
             log.warn("Task {} notification email failed: {}", task.id(), e.toString());

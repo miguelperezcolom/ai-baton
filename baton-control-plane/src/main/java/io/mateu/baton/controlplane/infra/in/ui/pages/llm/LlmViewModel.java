@@ -9,6 +9,7 @@ import io.mateu.baton.controlplane.application.usecases.llm.replacecredential.Re
 import io.mateu.baton.controlplane.application.usecases.llm.update.UpdateLlmCommand;
 import io.mateu.baton.controlplane.application.usecases.llm.update.UpdateLlmUseCase;
 import io.mateu.baton.controlplane.domain.aggregates.llm.vo.LlmProvider;
+import io.mateu.baton.controlplane.domain.aggregates.llm.vo.WorkloadIdentity;
 import io.mateu.uidl.annotations.Action;
 import io.mateu.uidl.annotations.Toolbar;
 import io.mateu.uidl.annotations.Help;
@@ -77,6 +78,11 @@ public class LlmViewModel implements CatalogueEditor<LlmDto> {
     Integer maxTokens;
 
     @Section("Credential")
+    @Help("API_KEY: a key stored here, encrypted. WORKLOAD_IDENTITY (Anthropic only): no key — "
+            + "the agent exchanges the token its platform gives it, e.g. a Kubernetes service "
+            + "account token, under an Anthropic federation rule.")
+    LlmCredentialType credentialType;
+
     @ReadOnly
     @Help("Whether a key is stored. The key itself is never shown, here or anywhere else.")
     String credentialStatus;
@@ -85,6 +91,23 @@ public class LlmViewModel implements CatalogueEditor<LlmDto> {
     @Help("Leave empty to keep the stored key. Type a new one and use 'Replace credential' — "
             + "saving the form does not touch it.")
     String newApiKey;
+
+    @Section("Workload identity")
+    @Help("Only with WORKLOAD_IDENTITY. The Anthropic organization the federation rule belongs to.")
+    String organizationId;
+
+    @Help("Only with WORKLOAD_IDENTITY. The federation rule (fdrl_...) that accepts the agent's token.")
+    String federationRuleId;
+
+    @Help("Optional. The rule decides the service account; if set, it must be that one (svac_...).")
+    String serviceAccountId;
+
+    @Help("Required when the rule covers more than one workspace; optional otherwise.")
+    String workspaceId;
+
+    @Help("Where the agent reads its token. Empty: the agent's default, "
+            + "/var/run/secrets/anthropic/token.")
+    String identityTokenFile;
 
     @Section("Status")
     boolean enabled;
@@ -95,12 +118,25 @@ public class LlmViewModel implements CatalogueEditor<LlmDto> {
 
     public String create(HttpRequest httpRequest) {
         return createLlmUseCase.handle(new CreateLlmCommand(newId, name, provider, model,
-                baseUrl, temperature, maxTokens, newApiKey));
+                baseUrl, temperature, maxTokens, usesWorkloadIdentity() ? null : newApiKey,
+                workloadIdentity()));
     }
 
     public void save(HttpRequest httpRequest) {
         updateLlmUseCase.handle(new UpdateLlmCommand(id, name, provider, model, baseUrl,
-                temperature, maxTokens, enabled));
+                temperature, maxTokens, enabled, workloadIdentity()));
+    }
+
+    private boolean usesWorkloadIdentity() {
+        return credentialType == LlmCredentialType.WORKLOAD_IDENTITY;
+    }
+
+    /** Null for an API-key entry: that is what tells the domain which one it is. */
+    private WorkloadIdentity workloadIdentity() {
+        return usesWorkloadIdentity()
+                ? new WorkloadIdentity(organizationId, federationRuleId, serviceAccountId,
+                        workspaceId, identityTokenFile)
+                : null;
     }
 
     @Toolbar
@@ -136,6 +172,13 @@ public class LlmViewModel implements CatalogueEditor<LlmDto> {
         temperature = dto.temperature();
         maxTokens = dto.maxTokens();
         credentialStatus = dto.credentialSet() ? "set" : "missing";
+        var wif = dto.workloadIdentity();
+        credentialType = wif != null ? LlmCredentialType.WORKLOAD_IDENTITY : LlmCredentialType.API_KEY;
+        organizationId = wif != null ? wif.organizationId() : null;
+        federationRuleId = wif != null ? wif.federationRuleId() : null;
+        serviceAccountId = wif != null ? wif.serviceAccountId() : null;
+        workspaceId = wif != null ? wif.workspaceId() : null;
+        identityTokenFile = wif != null ? wif.identityTokenFile() : null;
         // Never populated from storage. There is nothing to populate it from — the read side does
         // not carry the key — and this line is here so nobody adds one later.
         newApiKey = null;
