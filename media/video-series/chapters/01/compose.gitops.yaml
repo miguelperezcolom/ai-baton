@@ -1,0 +1,11 @@
+# Chapter 01 only: the compose stack with GitOps switched on (it is off by default), reading this
+# chapter's catalogue/ directory. Used with the quickstart's compose file:
+#   docker compose -p baton-video -f compose.yaml -f ../../media/video-series/chapters/01/compose.gitops.yaml up -d
+services:
+  control-plane:
+    environment:
+      BATON_GITOPS_ENABLED: "true"
+      BATON_GITOPS_SOURCE: directory
+      BATON_GITOPS_DIRECTORY: /catalogue
+    volumes:
+      - ../../media/video-series/chapters/01/catalogue:/catalogue:ro

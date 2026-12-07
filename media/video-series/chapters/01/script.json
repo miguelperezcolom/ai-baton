@@ -1,0 +1,314 @@
+{
+  "chapter": 1,
+  "slug": "baton-in-3-minutes",
+  "source": "design/video-series/README.md (chapter 1). Facts: doc/src/content/docs (introduction, architecture, console, gitops, routing-guardrails-budgets).",
+  "prompt": "$",
+  "title": {
+    "en": "Baton in 3 minutes"
+  },
+  "youtube": {
+    "title": "Baton in 3 minutes: govern and run AI agents (open source)",
+    "playlist": "Baton in N minutes (https://www.youtube.com/playlist?list=PLeaZb1ZpJK04)",
+    "description": "Baton is an open-source (Apache 2.0) platform to govern and run AI agents, written in Java 21 with Spring Boot 4 and Spring AI 2. An agent is a catalogue entry, not code: a system prompt, one model, and the MCP servers, RAG sources and other agents it may use. Routes decide which agent answers whom, guardrail agents check what goes in and out, budgets cap tokens, and every service verifies the caller's token itself. Everything in the console can also be kept as YAML in Git (GitOps, off by default).\n\nFilmed on the quickstart's Docker Compose stack. The chat model in this video is Claude Haiku 5.5 through the Anthropic API (set in .env); the quickstart's default is a local Ollama model with no API key. Answers are real; the wait for them is sped up.\n\nSource: https://github.com/miguelperezcolom/ai-baton\nDocs: https://baton.mateu.io",
+    "notes": "- **Visibility:** unlisted → checked → public (owner's standing rule for the series).\n- **Recorded on:** main's code (799b317, the docs site branch before #16 was merged): nothing unreleased on screen.\n- **Model:** Claude Haiku 5.5 via the Anthropic API (BATON_SEED_LLM_* in the video stack's .env), labelled on screen; embeddings on the stack's local Ollama.",
+    "footer": "Every screen is real: the Baton console running on the quickstart's compose stack, the real catalogue files, real commands and their real output. Voice: synthetic (Kokoro, local)."
+  },
+  "youtubeChapters": [
+    {
+      "at": "problem",
+      "en": "Baton, and the questions every agent raises"
+    },
+    {
+      "at": "agents",
+      "en": "Agents are catalogue entries"
+    },
+    {
+      "at": "chat",
+      "en": "Talking to an agent"
+    },
+    {
+      "at": "route",
+      "en": "Routes"
+    },
+    {
+      "at": "budget",
+      "en": "Budgets"
+    },
+    {
+      "at": "gitops",
+      "en": "The same catalogue as YAML"
+    },
+    {
+      "at": "arch",
+      "en": "How it fits together"
+    },
+    {
+      "at": "close",
+      "en": "Try it"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "open",
+      "view": "title",
+      "spec": {
+        "eyebrow": "open.eyebrow",
+        "title": "open.title",
+        "sub": "open.sub",
+        "subAt": "c1"
+      },
+      "narration": {
+        "en": [
+          "This is Baton, an open-source platform to govern and run AI agents.",
+          "Here's what it does, in three minutes."
+        ]
+      },
+      "gaps": [
+        0.3,
+        0.3
+      ],
+      "extra": 0.6
+    },
+    {
+      "id": "problem",
+      "view": "problem",
+      "spec": {},
+      "narration": {
+        "en": [
+          "When teams build agents in code, the same questions come back for every agent.",
+          "Which model does it use, and where is the key kept?",
+          "Which tools and data may it reach, and on whose behalf?",
+          "Who may talk to it, and how much may it spend?",
+          "Baton answers them once, in one control plane, for every agent."
+        ]
+      },
+      "gaps": [
+        0.3,
+        0.3,
+        0.2,
+        0.2,
+        0.5
+      ],
+      "extra": 1.2
+    },
+    {
+      "id": "agents",
+      "view": "live",
+      "spec": {
+        "app": "Baton console",
+        "pills": [
+          {
+            "key": "agents.pill",
+            "from": "c1+0.6",
+            "to": "c3-0.3",
+            "x": 130,
+            "y": 950
+          },
+          {
+            "key": "model.pill",
+            "from": "c3+1.2",
+            "right": 130,
+            "y": 950,
+            "cls": "amber"
+          }
+        ]
+      },
+      "narration": {
+        "en": [
+          "In Baton, an agent is not code. It's an entry in a catalogue.",
+          "This assistant is the one the first start creates: a system prompt, and one model.",
+          "And what it may use: here, Baton's own documentation, as a search tool.",
+          "Preview resolved configuration shows exactly what the agent runtime will get."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.8,
+        0.8,
+        0.8
+      ],
+      "extra": 3.4
+    },
+    {
+      "id": "chat",
+      "view": "live",
+      "spec": {
+        "app": "Baton console · chat panel",
+        "pills": [
+          {
+            "key": "chat.pill",
+            "from": "c2",
+            "right": 130,
+            "y": 950,
+            "cls": "amber"
+          }
+        ]
+      },
+      "narration": {
+        "en": [
+          "The chat panel talks to whichever agent the routes pick for you.",
+          "The agent runtime holds no agents of its own: for every prompt, it asks the control plane which agent answers, and with what.",
+          "Here, the assistant searches the documentation first, then answers.",
+          "And below, the tokens that answer cost."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.6,
+        0.6,
+        1.2
+      ],
+      "extra": 2.4
+    },
+    {
+      "id": "route",
+      "view": "live",
+      "spec": {
+        "app": "Baton console"
+      },
+      "narration": {
+        "en": [
+          "Routes decide which agent answers whom.",
+          "This one sends everyone with the traveller role to a travel assistant.",
+          "Routes can also match the tenant, the locale, the screen and the channel, and run guardrail agents before and after the answer.",
+          "When no route matches, the default agent answers, as it just did for me."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "extra": 1.0
+    },
+    {
+      "id": "budget",
+      "view": "live",
+      "spec": {
+        "app": "Baton console"
+      },
+      "narration": {
+        "en": [
+          "Budgets cap tokens per agent, model, user or tenant, per day or per month.",
+          "This small one gives the assistant five thousand tokens a day, and that last answer already spent more.",
+          "So the next prompt is refused, with a sentence that says why."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.6,
+        1.6
+      ],
+      "extra": 3.0
+    },
+    {
+      "id": "gitops",
+      "view": "gitops",
+      "codes": [
+        {
+          "file": "media/video-series/chapters/01/catalogue/travel-agent.yaml"
+        },
+        {
+          "file": "media/video-series/chapters/01/catalogue/travellers.route.yaml"
+        },
+        {
+          "file": "media/video-series/chapters/01/catalogue/assistant-daily.budget.yaml"
+        }
+      ],
+      "spec": {
+        "term": {
+          "items": [
+            {
+              "id": "ls",
+              "at": "c2+0.2",
+              "prompt": "…/chapters/01 $"
+            },
+            {
+              "id": "sync",
+              "at": "c2+2.6",
+              "prompt": "…/deploy/compose $"
+            }
+          ],
+          "opts": {
+            "cps": 40,
+            "lineGap": 0.25
+          }
+        },
+        "pills": [
+          {
+            "key": "gitops.pill",
+            "from": "c2",
+            "x": 1010,
+            "y": 950,
+            "cls": "amber"
+          }
+        ]
+      },
+      "narration": {
+        "en": [
+          "Everything in the console can also live as YAML in Git.",
+          "The travel assistant, its route and that budget came from these three files.",
+          "GitOps is off by default. Here it's on, reading a directory, and at start-up the control plane reconciled the files into the catalogues.",
+          "So in a team, a change to an agent goes through a pull request."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.5,
+        0.6,
+        0.6
+      ],
+      "extra": 1.6
+    },
+    {
+      "id": "arch",
+      "view": "arch",
+      "spec": {},
+      "narration": {
+        "en": [
+          "Under the hood: a control plane, with the console and the catalogues, and an agent runtime that runs the agents.",
+          "Tools are MCP: your own MCP servers, and Baton's API MCP server, which serves operations of your REST and SOAP APIs as tools.",
+          "Every service verifies the caller's token itself, and PostgreSQL with pgvector keeps the catalogues and the knowledge.",
+          "Optionally, agents also run as durable steps of EventConductor workflows."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.5,
+        0.5,
+        0.5
+      ],
+      "extra": 1.8
+    },
+    {
+      "id": "close",
+      "view": "close",
+      "spec": {
+        "line": "close.line",
+        "next": "close.next",
+        "links": [
+          "close.repo",
+          "close.docs",
+          "close.license"
+        ]
+      },
+      "narration": {
+        "en": [
+          "Baton is young, still at version zero, and Apache licensed.",
+          {
+            "text": "To try it, it's one docker compose up, with local models and no API key.",
+            "say": "To try it, it's one docker compose up, with local models and no A P I key."
+          },
+          "Links are below."
+        ]
+      },
+      "gaps": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "extra": 2.6
+    }
+  ]
+}
