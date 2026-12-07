@@ -67,7 +67,13 @@ public class ResolveByContextUseCase {
 
     /** What the agent knows about a request: who is asking, and from where. */
     public record RequestContext(String userId, List<String> roles, String tenant, String locale,
-                                 String route, String channel, String defaultAgentId) {
+                                 String route, String channel, String defaultAgentId, String username) {
+
+        /** Without the username: callers that predate Claude Code agents. */
+        public RequestContext(String userId, List<String> roles, String tenant, String locale,
+                              String route, String channel, String defaultAgentId) {
+            this(userId, roles, tenant, locale, route, channel, defaultAgentId, null);
+        }
 
         /** As before channels: from any console. */
         public RequestContext(String userId, List<String> roles, String tenant, String locale,
@@ -107,6 +113,14 @@ public class ResolveByContextUseCase {
 
     private ResolveAgentConfigUseCase.Resolved withinBudget(String agentId, RequestContext context) {
         var resolved = resolveAgentConfig.handle(agentId);
+        var claudeCode = resolved.claudeCode();
+        if (claudeCode != null && !claudeCode.mayBeUsedBy(context.username(), context.userId(),
+                isService(context.username()))) {
+            // Someone's own subscription. A route that sends somebody else here is a routing
+            // mistake; answering would spend the owner's plan on a stranger.
+            throw new ResolveAgentConfigUseCase.AgentNotUsableException("Agent '" + agentId
+                    + "' is " + claudeCode.owner() + "'s own Claude Code: only they can use it");
+        }
         var verdict = checkBudget.check(agentId, resolved.llm().id(), context.userId(),
                 context.tenant());
         if (!verdict.allowed()) {
@@ -116,6 +130,17 @@ public class ResolveByContextUseCase {
                     + " for " + e.scope() + " '" + e.subjectId() + "'. Try again after it resets.");
         }
         return resolved;
+    }
+
+    /**
+     * Whether the caller is a Baton service rather than a person: a client-credentials token,
+     * whose username Keycloak gives as {@code service-account-<client>}.
+     */
+    @org.springframework.beans.factory.annotation.Value("${baton.service-account-prefix:service-account-}")
+    String serviceAccountPrefix = "service-account-";
+
+    boolean isService(String username) {
+        return username != null && username.startsWith(serviceAccountPrefix);
     }
 
     private ResolveAgentConfigUseCase.Resolved guarded(ResolveAgentConfigUseCase.Resolved resolved, Route route) {

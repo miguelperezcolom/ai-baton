@@ -75,13 +75,30 @@ public abstract class CatalogueCrud<
     @SuppressWarnings("unchecked")
     public IdType save(HttpRequest httpRequest) {
         var form = httpRequest.getComponentState(editorClass());
-        form.save(httpRequest);
+        userFacing(() -> form.save(httpRequest));
         return (IdType) form.id();
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public IdType create(HttpRequest httpRequest) {
-        return (IdType) httpRequest.getComponentState(creationFormClass()).create(httpRequest);
+        var form = httpRequest.getComponentState(creationFormClass());
+        return (IdType) userFacing(() -> form.create(httpRequest));
+    }
+
+    private static void userFacing(Runnable action) {
+        userFacing(() -> {
+            action.run();
+            return null;
+        });
+    }
+
+    /** A value the catalogue refuses (a bad field, a broken YAML) is the user's to fix: say why, not "something went wrong". */
+    private static <T> T userFacing(java.util.function.Supplier<T> action) {
+        try {
+            return action.get();
+        } catch (IllegalArgumentException e) {
+            throw new io.mateu.uidl.UserFacingException(e.getMessage(), e);
+        }
     }
 }

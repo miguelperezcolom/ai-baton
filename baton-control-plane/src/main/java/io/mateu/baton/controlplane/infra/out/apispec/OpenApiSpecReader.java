@@ -70,7 +70,8 @@ public class OpenApiSpecReader implements ApiSpecReader {
             operations.add(new ApiOperation(
                     method.toUpperCase(Locale.ROOT) + " " + path.getKey(),
                     text(operation, "operationId"),
-                    text(operation, "summary")));
+                    text(operation, "summary"),
+                    argumentsOf(root, path.getValue(), operation)));
         }));
         if (operations.isEmpty()) {
             // Said rather than returned empty: a screen with nothing to choose from is
@@ -80,6 +81,43 @@ public class OpenApiSpecReader implements ApiSpecReader {
                     "That OpenAPI document declares no operations: " + source);
         }
         return List.copyOf(operations);
+    }
+
+    /**
+     * The tool's argument names: the path item's and the operation's parameters (path, query,
+     * header; a local {@code $ref} followed), then {@code body} when there is a request body. Same
+     * names the api-mcp service gives the tool's arguments.
+     */
+    static List<String> argumentsOf(JsonNode root, JsonNode pathItem, JsonNode operation) {
+        var names = new java.util.LinkedHashSet<String>();
+        for (var source : List.of(pathItem.path("parameters"), operation.path("parameters"))) {
+            if (!source.isArray()) {
+                continue;
+            }
+            for (var parameter : source) {
+                var resolved = resolve(root, parameter);
+                var in = resolved.path("in").asText("");
+                if (resolved.hasNonNull("name") && List.of("path", "query", "header").contains(in)) {
+                    names.add(resolved.get("name").asText());
+                }
+            }
+        }
+        if (operation.has("requestBody")) {
+            names.add("body");
+        }
+        return List.copyOf(names);
+    }
+
+    private static JsonNode resolve(JsonNode root, JsonNode node) {
+        var ref = node.path("$ref").asText("");
+        if (!ref.startsWith("#/")) {
+            return node;
+        }
+        var target = root;
+        for (var part : ref.substring(2).split("/")) {
+            target = target.path(part.replace("~1", "/").replace("~0", "~"));
+        }
+        return target.isMissingNode() ? node : target;
     }
 
     /** JSON or YAML, decided by trying rather than by the file extension, which often lies. */

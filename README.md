@@ -13,10 +13,13 @@ or as a step of a business process in [EventConductor](https://github.com/miguel
   Answers stream to the console's chat panel, and agents call each other over A2A.
 - **APIs as MCP.** Point Baton at an OpenAPI document or a WSDL (by URL, pasted or uploaded), tick
   the operations to offer, and any MCP client can call them as tools. Bearer, API key, basic,
-  OAuth2 client credentials, the caller's own token or WS-Security; each tool can be restricted to
-  roles.
+  OAuth2 client credentials, the caller's own token (as it came or exchanged for the API's
+  audience, RFC 8693) or WS-Security; each tool can be restricted to roles.
 - **Workflows.** Agents with an output schema are published to EventConductor's `AGENT` step and run
   by a durable worker. The process gets JSON it can branch on.
+- **Flows.** Automations drawn in the console (EventConductor's graph editor) or kept in GitOps:
+  triggers, agents, catalogued API operations (called through Baton, which holds the credentials),
+  branches. Baton publishes them to EventConductor through Git and runs them from the editor.
 - **Secure by default.** OIDC sign-in, role checks in every service, encrypted credentials, and a
   service token between the services. No gateway is needed.
 
@@ -63,6 +66,11 @@ curl -X POST http://localhost:8105/workflow/api/processes -H 'Content-Type: appl
 
 See [EventConductor](doc/src/content/docs/guides/eventconductor.md).
 
+The same compose file adds a flow, `support-to-helpdesk`: the agent triages the ticket, a
+catalogued Helpdesk API (a stand-in in compose) opens it for the team the agent chose, and the
+flow branches on urgency. Open Flow editor in the console, choose it, Load, give it Run variables
+and press Run now. See [Flows](doc/src/content/docs/guides/flows.md).
+
 ## Architecture
 
 | Service | Port | What it does |
@@ -70,6 +78,7 @@ See [EventConductor](doc/src/content/docs/guides/eventconductor.md).
 | `baton-control-plane` | 8110 | Console, catalogues, GitOps, usage and budgets, the workflow agent catalogue |
 | `baton-agent` | 8095 | Chat (`/ai/api/agent/stream`) and A2A (`/a2a/{agentId}`). With the `workflow` profile it is the durable worker for EventConductor (8096) |
 | `baton-api-mcp` | 8113 | Each API in the catalogue as an MCP server at `/{id}/mcp` and `/{id}/sse` |
+| `baton-claude-code` | 8120 | Runs Claude Code with a person's own Claude subscription, for the agents that use a [Claude Code account](https://baton.mateu.io/catalogues/claude-code-accounts/). Opt-in in compose: `--profile claude-code` |
 
 In compose, Caddy serves the console and the chat on one address, Keycloak is the identity
 provider, PostgreSQL with pgvector stores the catalogues and the RAG vectors, and Ollama serves the
@@ -77,7 +86,7 @@ models.
 
 ## Documentation
 
-The documentation is an Astro Starlight site in [`doc/`](doc). Run it locally:
+Published at **https://baton.mateu.io**. It is an Astro Starlight site in [`doc/`](doc); run it locally:
 
 ```bash
 cd doc && npm install && npm run dev
@@ -89,7 +98,7 @@ Start with:
 - [Quickstart](doc/src/content/docs/guides/quickstart.md) and [a tour of the console](doc/src/content/docs/guides/console.md)
 - Tutorials: [your first agent](doc/src/content/docs/tutorials/first-agent.md), [a REST API as tools](doc/src/content/docs/tutorials/rest-api-as-tools.md), [a SOAP service as tools](doc/src/content/docs/tutorials/soap-service-as-tools.md), [a knowledge base](doc/src/content/docs/tutorials/knowledge-base.md)
 - [Catalogues](doc/src/content/docs/catalogues/index.md)
-- Guides: [routing, guardrails and budgets](doc/src/content/docs/guides/routing-guardrails-budgets.md), [GitOps](doc/src/content/docs/guides/gitops.md), [security](doc/src/content/docs/guides/security.md), [EventConductor](doc/src/content/docs/guides/eventconductor.md)
+- Guides: [routing, guardrails and budgets](doc/src/content/docs/guides/routing-guardrails-budgets.md), [GitOps](doc/src/content/docs/guides/gitops.md), [security](doc/src/content/docs/guides/security.md), [EventConductor](doc/src/content/docs/guides/eventconductor.md), [flows](doc/src/content/docs/guides/flows.md)
 - Reference: [configuration](doc/src/content/docs/reference/configuration.md), [HTTP API](doc/src/content/docs/reference/http-api.md), [troubleshooting](doc/src/content/docs/reference/troubleshooting.md)
 
 The same pages are bundled into the control plane and seeded into the `baton-docs` RAG source, so
@@ -105,7 +114,7 @@ docker build --build-arg MODULE=baton-agent -t baton-agent .
 ```
 
 Images for `linux/amd64` and `linux/arm64` are published to GHCR from `main` and from version tags:
-`ghcr.io/miguelperezcolom/baton-control-plane`, `baton-agent` and `baton-api-mcp`.
+`ghcr.io/miguelperezcolom/baton-control-plane`, `baton-agent`, `baton-api-mcp` and `baton-claude-code`.
 
 ## Status
 

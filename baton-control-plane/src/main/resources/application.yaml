@@ -66,6 +66,10 @@ baton:
   # /a2a/{agentId}. Every agent-runtime replica serves every agent there.
   a2a-base-url: ${BATON_AGENT_URL:http://localhost:8095}
 
+  # Where baton-claude-code runs the turns of the agents that are Claude Code: a Claude Code agent's
+  # resolved configuration points at this plus /accounts/{account}.
+  claude-code-base-url: ${BATON_CLAUDE_CODE_URL:http://localhost:8120}
+
   # What answers a prompt no route matches and that names no agent of its own.
   default-agent-id: ${BATON_DEFAULT_AGENT_ID:assistant}
 
@@ -114,6 +118,22 @@ baton:
     poll-enabled: ${BATON_GITOPS_POLL_ENABLED:false}
     poll-interval-ms: ${BATON_GITOPS_POLL_MS:300000}
     api-base: ${BATON_GITOPS_API_BASE:https://api.github.com}
+
+  # Flows: automations Baton keeps and EventConductor runs. Each enabled flow is committed as
+  # <id>.ec.yaml to a Git repository owned by this service, which EventConductor imports from
+  # (WORKFLOW_GITIMPORT_REPOSITORIES_n_URL=file://<that path>); after a commit the engine is asked to
+  # re-import through its generic Git webhook. Without an engine URL flows are only committed.
+  flows:
+    repository: ${BATON_FLOWS_REPOSITORY:${java.io.tmpdir}/baton-flows}
+    branch: ${BATON_FLOWS_BRANCH:main}
+    eventconductor:
+      url: ${BATON_FLOWS_EVENTCONDUCTOR_URL:}
+      # Must match the engine's workflow.git-import.webhook-secret.
+      webhook-token: ${BATON_FLOWS_EVENTCONDUCTOR_WEBHOOK_TOKEN:}
+      # The engine's workflow.message-api.api-key, for Run now and the runs list. Empty: none sent.
+      api-key: ${BATON_FLOWS_EVENTCONDUCTOR_API_KEY:}
+      # Where a person opens the engine's console (the browser's address), for links. Empty: none.
+      console-url: ${BATON_FLOWS_EVENTCONDUCTOR_CONSOLE_URL:}
 
   # Token usage the agent runtime reports, and how long it is kept. The code floors retention at
   # 32 days so a monthly budget never sums a month whose start was purged.

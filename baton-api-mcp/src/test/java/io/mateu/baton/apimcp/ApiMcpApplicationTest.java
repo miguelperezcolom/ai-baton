@@ -58,6 +58,20 @@ class ApiMcpApplicationTest {
     }
 
     @Test
+    void the_operations_gateway_is_routed_and_fails_closed_without_token_verification() throws Exception {
+        // Routed next to the live MCP endpoints, and off (503, not 404 or 200) until tokens can be
+        // verified: a gateway that called APIs for anyone would be the one hole in the deployment.
+        var client = java.net.http.HttpClient.newHttpClient();
+        var response = client.send(java.net.http.HttpRequest.newBuilder(
+                        java.net.URI.create("http://127.0.0.1:" + port + "/ops/bookings/get_booking"))
+                        .header("Content-Type", "application/json")
+                        .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"id\":\"B-1\"}")).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE.value());
+        assertThat(response.body()).contains("\"ok\":false");
+    }
+
+    @Test
     void answers_404_for_an_endpoint_no_catalogue_entry_mounted() throws Exception {
         assertThat(status("/not-a-catalogued-api/mcp")).isEqualTo(HttpStatus.NOT_FOUND.value());
     }

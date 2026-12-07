@@ -43,6 +43,13 @@ public class BatonConsole {
     @Menu
     AgentCrudOrchestrator agents;
 
+    /** Automations: triggers, agents and API operations, run durably by EventConductor. */
+    @Menu
+    io.mateu.baton.controlplane.infra.in.ui.pages.flow.FlowCrudOrchestrator flows;
+
+    @Menu
+    io.mateu.baton.controlplane.infra.in.ui.pages.flow.FlowEditorPage flowEditor;
+
     @Menu
     RouteCrudOrchestrator routes;
 
@@ -57,6 +64,16 @@ public class BatonConsole {
     @Menu
     @Label("APIs as MCP")
     ApiMcpCrudOrchestrator apisAsMcp;
+
+    /** People's own Claude subscriptions, run as Claude Code by baton-claude-code. */
+    @Menu
+    @Label("Claude Code accounts")
+    io.mateu.baton.controlplane.infra.in.ui.pages.claudecode.ClaudeCodeAccountCrudOrchestrator claudeCodeAccounts;
+
+    /** What your agents (Claude Code tasks) are doing: progress, pause, resume, answer. */
+    @Menu
+    @Label("Activity")
+    io.mateu.baton.controlplane.infra.in.ui.pages.activity.ActivityPage activity;
 
     @Menu
     @Label("RAG sources")

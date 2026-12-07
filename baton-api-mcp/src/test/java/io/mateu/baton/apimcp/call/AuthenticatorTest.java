@@ -161,4 +161,39 @@ class AuthenticatorTest {
                 .isInstanceOf(Authenticator.AuthenticationException.class)
                 .hasMessageContaining("HTTP 401");
     }
+
+    @Test
+    void token_exchange_trades_the_callers_token_for_one_for_the_apis_audience() throws Exception {
+        var sent = new AtomicReference<String>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/token", exchange -> {
+            sent.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            var body = "{\"access_token\":\"for-orders\",\"expires_in\":300}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        var auth = new CataloguedApi.Auth("TOKEN_EXCHANGE", null, null, null,
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/token", "baton-api-mcp", null, "orders-api");
+
+        var credentials = authenticator.credentialsFor(api(auth, "client-secret"), null, "Bearer user-token");
+
+        assertThat(credentials.headers()).containsExactly(Map.entry("Authorization", "Bearer for-orders"));
+        assertThat(sent.get()).contains("subject_token=user-token").contains("audience=orders-api")
+                .contains("client_id=baton-api-mcp").contains("client_secret=client-secret");
+        assertThatThrownBy(() -> authenticator.credentialsFor(api(auth, "client-secret"), null, null))
+                .isInstanceOf(Authenticator.AuthenticationException.class);
+    }
+
+    @Test
+    void the_catalogue_entry_reads_with_and_without_an_audience() throws Exception {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var with = json.readValue("{\"type\":\"TOKEN_EXCHANGE\",\"tokenUrl\":\"http://idp/t\",\"clientId\":\"c\",\"audience\":\"orders-api\"}",
+                CataloguedApi.Auth.class);
+        var without = json.readValue("{\"type\":\"BEARER\"}", CataloguedApi.Auth.class);
+
+        assertThat(with.audience()).isEqualTo("orders-api");
+        assertThat(without.audience()).isNull();
+    }
 }

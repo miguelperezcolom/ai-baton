@@ -1,0 +1,81 @@
+# Baton Claude Code: runs Claude Code, with a person's own Claude subscription, for the agents
+# whose engine is Claude Code. One turn = one `claude -p` process in the account's workspace.
+server:
+  port: ${SERVER_PORT:8120}
+  # A turn can stream for many minutes.
+  tomcat:
+    connection-timeout: 30s
+
+spring:
+  application:
+    name: baton-claude-code
+  # Optional: emails an account's owner when a background task ends (the account's notifyEmail).
+  mail:
+    host: ${BATON_SMTP_HOST:}
+    port: ${BATON_SMTP_PORT:587}
+    username: ${BATON_SMTP_USERNAME:}
+    password: ${BATON_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${BATON_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${BATON_SMTP_STARTTLS:true}
+  mvc:
+    async:
+      request-timeout: -1
+
+baton:
+  claude-code:
+    control-plane:
+      # Service to service, never through the edge proxy: /internal/** hands out the owners' tokens.
+      url: ${BATON_CONTROL_PLANE_URL:http://localhost:8110}
+    accounts:
+      # How late a token replaced or an account disabled in the console can take effect.
+      ttl: ${BATON_CLAUDE_CODE_ACCOUNTS_TTL:30s}
+    # The CLI. The image installs it; locally, whatever `claude` is on the PATH.
+    binary: ${BATON_CLAUDE_CODE_BINARY:claude}
+    # One directory per account: its HOME (git config, Claude Code's sessions) and its work tree.
+    workspaces: ${BATON_CLAUDE_CODE_WORKSPACES:/workspaces}
+    # Turns that may run at once, per account and in total.
+    max-turns-per-account: ${BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT:2}
+    max-turns: ${BATON_CLAUDE_CODE_MAX_TURNS:8}
+    # Keycloak names a client-credentials token's user service-account-<client>: that is how a
+    # Baton service (a flow) is told apart from a person.
+    service-account-prefix: ${BATON_SERVICE_ACCOUNT_PREFIX:service-account-}
+    tasks:
+      # Background tasks an account may have waiting at once.
+      max-queued: ${BATON_CLAUDE_CODE_MAX_QUEUED_TASKS:20}
+      # A task that finds its account at its turn limit waits this long before trying again.
+      retry-busy: ${BATON_CLAUDE_CODE_TASK_RETRY:15s}
+      # A running task asked to pause stops at its next safe point (no tool at work), or after this.
+      pause-wait: ${BATON_CLAUDE_CODE_TASK_PAUSE_WAIT:2m}
+    # Who sees everyone's tasks in Agent activity, and may pause, resume or cancel them (support).
+    # Nobody holds it unless given it: being a console administrator (baton-admin) is not enough.
+    activity-admin-role: ${BATON_ACTIVITY_ADMIN_ROLE:baton-activity-admin}
+    # Where a task's own Claude Code reaches this service's MCP server for its progress tools.
+    task-tools:
+      url: ${BATON_CLAUDE_CODE_TASK_TOOLS_URL:http://127.0.0.1:${server.port:8120}}
+    mail:
+      from: ${BATON_MAIL_FROM:baton@localhost}
+
+  service-token: ${BATON_SERVICE_TOKEN:}
+
+  # Verifies the caller's token. Required: without it every turn is refused (503).
+  oidc:
+    issuer: ${BATON_OIDC_ISSUER:}
+    jwks-uri: ${BATON_OIDC_JWKS_URI:}
+    audience: ${BATON_OIDC_AUDIENCE:}
+    roles-claim: ${BATON_OIDC_ROLES_CLAIM:realm_access.roles}
+    tenant-claim: ${BATON_OIDC_TENANT_CLAIM:tenant}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+      group:
+        readiness:
+          include: readinessState,claudeCli

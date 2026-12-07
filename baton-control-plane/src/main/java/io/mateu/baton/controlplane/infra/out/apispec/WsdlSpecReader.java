@@ -28,6 +28,15 @@ public class WsdlSpecReader implements ApiSpecReader {
         return kind == ApiKind.SOAP;
     }
 
+    /** The request element's children, as the tool takes them (see SoapCodec.inputSchema). */
+    @SuppressWarnings("unchecked")
+    static List<String> argumentsOf(io.mateu.baton.commons.wsdl.SoapOperation operation) {
+        var properties = io.mateu.baton.commons.wsdl.SoapCodec.inputSchema(operation).get("properties");
+        return properties instanceof java.util.Map<?, ?> map
+                ? ((java.util.Map<String, Object>) map).keySet().stream().toList()
+                : List.of();
+    }
+
     @Override
     public List<ApiOperation> read(String specUrl, String specContent) {
         var content = specContent != null && !specContent.isBlank() ? specContent
@@ -39,7 +48,7 @@ public class WsdlSpecReader implements ApiSpecReader {
                 throw new IllegalArgumentException("That WSDL declares no operations.");
             }
             return wsdl.operations().stream()
-                    .map(op -> new ApiOperation(op.handle(), op.name(), op.documentation()))
+                    .map(op -> new ApiOperation(op.handle(), op.name(), op.documentation(), argumentsOf(op)))
                     .toList();
         } catch (WsdlException e) {
             throw new IllegalArgumentException(e.getMessage(), e);

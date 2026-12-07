@@ -42,7 +42,7 @@ public class PromptObservations {
                 .highCardinalityKeyValue(AgentObservability.SESSION_ID, String.valueOf(sessionId))
                 .highCardinalityKeyValue(AgentObservability.A2A_DEPTH, String.valueOf(a2aDepth));
         AgentObservability.attachStats(observation.getContext());
-        var captured = content.prepare(userMessage);
+        var captured = content.prepare(io.mateu.baton.agent.claudecode.ClaudeCodeTasks.redact(userMessage));
         if (captured != null) {
             observation.highCardinalityKeyValue(AgentObservability.USER_MESSAGE, captured);
         }

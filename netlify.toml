@@ -6,5 +6,5 @@
   publish = "dist"
 
 [build.environment]
-  # Astro needs Node ^20.19 or >=22.12.
+  # Astro 7 needs Node ^20.19 or >=22.12.
   NODE_VERSION = "22"

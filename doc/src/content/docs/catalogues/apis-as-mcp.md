@@ -46,6 +46,7 @@ one of the roles.
 | `BASIC` | `Authorization: Basic base64(username:secret)` | `username` | the password |
 | `OAUTH2_CLIENT_CREDENTIALS` | A token from the token endpoint (client credentials grant), as `Authorization: Bearer`. Cached until 30 s before it expires, and fetched again once if the API answers 401. | `tokenUrl`, `clientId`, `scope` (optional) | the client secret |
 | `FORWARD_CALLER` | The `Authorization` header the MCP client sent to `baton-api-mcp`, passed on as it is. A call without one is refused. Use it when the API trusts the same identity provider as Baton. | | |
+| `TOKEN_EXCHANGE` | The caller's token exchanged at the token endpoint (RFC 8693, as client `clientId`) for one meant for `audience` only, as `Authorization: Bearer`: the API sees the same person, and the token is useless anywhere else. Cached per caller until 30 s before it expires. A call without a caller token is refused. | `tokenUrl`, `clientId`, `audience`, `scope` (optional) | the client secret |
 | `WS_SECURITY` (SOAP only) | A WS-Security `UsernameToken` (password text) in the SOAP header. | `username` | the password |
 
 Only the secret is encrypted; the other fields are plain configuration.
@@ -65,3 +66,34 @@ Responses longer than 60,000 characters are truncated; calls time out after 45 s
 
 To give an agent these tools, catalogue the endpoint as an MCP server and tick it on the agent.
 Note the chat runtime's SSE path behaviour described under "MCP servers catalogue".
+
+### Operations gateway: the same tools without a model
+
+`baton-api-mcp` also serves every exposed tool to programs, so that a workflow can call a catalogued
+operation directly (see [Flows](/guides/flows/)):
+
+```
+POST http://<api-mcp>:8113/ops/{apiId}/{toolName}
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{"id": "B-1", "verbose": true}
+```
+
+The body holds the tool's arguments, as for the MCP tool. Baton adds the API's credential and makes
+the call. The response has the API's own HTTP status, so a caller retries a 5xx and not a 4xx as if
+it had called the API itself, and this body:
+
+```json
+{"ok": true, "status": 200, "body": {"id": "B-1", "leadName": "Ada"}}
+```
+
+`body` is the API's JSON (or its text when it is not JSON; for SOAP, the response element as JSON).
+A failed answer adds `"error"`. When no answer came (timeout, refused connection, a credential that
+could not be obtained) the status is 502 and `"status": 0`. Answers are not truncated.
+
+`GET /ops` lists the operations the caller may call, each with its `path` and `inputSchema`.
+
+Callers need a token that `baton-api-mcp` can verify, carrying the role `flow-runner`
+(`BATON_OPS_REQUIRED_ROLE`) and, for a tool with `requiredRoles`, one of those too. With no token
+verification configured (`BATON_OIDC_JWKS_URI` unset) the gateway answers 503 to every call.

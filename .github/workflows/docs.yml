@@ -1,10 +1,10 @@
 # Builds the documentation site (doc/, Astro + Starlight), so a broken page fails the pull request.
 #
-# Publishing is Netlify's own: the site is linked to this repository and builds it as the root
-# netlify.toml says (deploy previews for pull requests, production for main). The deploy step below
-# is the mateu/eventconductor arrangement, for when Netlify's Git builds are turned off; it needs:
+# Publishing is Netlify's own: the site is linked to this repository and builds it as netlify.toml
+# says (deploy previews for pull requests, production for main). The deploy step below is the
+# EventConductor/Mateu arrangement, for when Netlify's Git builds are turned off; it needs:
 #   NETLIFY_AUTH_TOKEN  personal access token of the Netlify account that owns the site
-#   NETLIFY_SITE_ID     the site's API id (Site configuration → General → Site details)
+#   NETLIFY_SITE_ID     the site's API id (Project configuration → General → Project details)
 # Without them the deploy step is skipped with a notice, never failed.
 name: Docs
 
@@ -18,8 +18,6 @@ on:
     paths:
       - 'doc/**'
       - '.github/workflows/docs.yml'
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -31,7 +29,7 @@ concurrency:
 
 jobs:
   build:
-    timeout-minutes: 30
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -42,7 +40,6 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # The version doc/netlify.toml pins for the Netlify builds.
           node-version: 22
           cache: npm
           cache-dependency-path: doc/package-lock.json

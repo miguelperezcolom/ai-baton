@@ -25,13 +25,87 @@ public record AgentConfig(
         List<Rag> rags,
         List<Peer> peers,
         Guardrails guardrails,
-        List<String> warnings) {
+        List<String> warnings,
+        ClaudeCode claudeCode,
+        java.util.Map<String, Object> state,
+        Integer historyMessages) {
 
-    public record Llm(String id, String name, String provider, String model, String baseUrl,
-                      Double temperature, Integer maxTokens, String apiKey) {
+    /** Stateless, with the runtime's history window. */
+    public AgentConfig(String agentId, String agentName, String agentDescription, String systemPrompt,
+                       Llm llm, List<Mcp> mcps, List<Rag> rags, List<Peer> peers, Guardrails guardrails,
+                       List<String> warnings, ClaudeCode claudeCode) {
+        this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails, warnings,
+                claudeCode, null, null);
     }
 
-    public record Mcp(String id, String name, String url, String transport, long timeoutSeconds) {
+    /**
+     * The declared state, read; empty for a stateless agent, a Claude Code one, or a declaration this
+     * runtime cannot read (the control plane checked it, so that means a version mismatch, logged).
+     */
+    public io.mateu.baton.commons.state.StateDefinition stateDefinition() {
+        if (state == null || state.isEmpty() || claudeCode != null) {
+            return io.mateu.baton.commons.state.StateDefinition.empty();
+        }
+        try {
+            return io.mateu.baton.commons.state.StateDefinition.parse(state);
+        } catch (IllegalArgumentException e) {
+            org.slf4j.LoggerFactory.getLogger(AgentConfig.class)
+                    .warn("Agent {}: its state is not offered: {}", agentId, e.getMessage());
+            return io.mateu.baton.commons.state.StateDefinition.empty();
+        }
+    }
+
+    /** Without Claude Code: an agent that calls its model, as every agent was before. */
+    public AgentConfig(String agentId, String agentName, String agentDescription, String systemPrompt,
+                       Llm llm, List<Mcp> mcps, List<Rag> rags, List<Peer> peers, Guardrails guardrails,
+                       List<String> warnings) {
+        this(agentId, agentName, agentDescription, systemPrompt, llm, mcps, rags, peers, guardrails,
+                warnings, null);
+    }
+
+    /**
+     * Set when the agent is Claude Code: its turns go to {@code url} on baton-claude-code instead
+     * of to a model, with the caller's own token. {@code llm} is then a stand-in (provider
+     * {@code CLAUDE_CODE}, no key) that only names what usage is counted against.
+     */
+    public record ClaudeCode(String accountId, String accountName, String owner,
+                             boolean allowServiceCallers, String url) {
+    }
+
+    /**
+     * {@code workloadIdentity} is set when the model is paid for with Anthropic's workload identity
+     * federation; then {@code apiKey} is null and the agent exchanges its own platform token.
+     */
+    public record Llm(String id, String name, String provider, String model, String baseUrl,
+                      Double temperature, Integer maxTokens, String apiKey,
+                      WorkloadIdentity workloadIdentity) {
+
+        public Llm(String id, String name, String provider, String model, String baseUrl,
+                   Double temperature, Integer maxTokens, String apiKey) {
+            this(id, name, provider, model, baseUrl, temperature, maxTokens, apiKey, null);
+        }
+
+        public boolean usesWorkloadIdentity() {
+            return workloadIdentity != null;
+        }
+    }
+
+    /** Which Anthropic federation rule to exchange this agent's platform token against. */
+    public record WorkloadIdentity(String organizationId, String federationRuleId,
+                                   String serviceAccountId, String workspaceId,
+                                   String identityTokenFile) {
+    }
+
+    /**
+     * {@code callerToken}: FORWARD (default), EXCHANGE or NONE — what the server receives of the
+     * caller's token (see CallerTokens); {@code tokenAudience}: who an exchanged one is for.
+     */
+    public record Mcp(String id, String name, String url, String transport, long timeoutSeconds,
+                      String callerToken, String tokenAudience) {
+
+        public Mcp(String id, String name, String url, String transport, long timeoutSeconds) {
+            this(id, name, url, transport, timeoutSeconds, null, null);
+        }
     }
 
     /** {@code description} becomes the tool description the model reads. See RagToolFactory. */

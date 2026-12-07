@@ -20,11 +20,6 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## See it in three minutes
-
-The console, an agent answering in the chat panel, a route, a budget refusing a prompt, the same
-catalogue as YAML in Git, and how the pieces fit. Nothing on screen is mocked up.
-
 <div style={{ maxWidth: '920px', margin: '1.5rem auto 0', aspectRatio: '16 / 9', borderRadius: '16px', overflow: 'hidden', boxShadow: '0 30px 90px -40px rgba(0,0,0,.6)' }}>
   <iframe src="https://www.youtube-nocookie.com/embed/JscZ2SeaXXY?rel=0" title="Baton in 3 minutes: govern and run AI agents" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen style={{ width: '100%', height: '100%', border: 0, display: 'block' }}></iframe>
 </div>
@@ -39,7 +34,8 @@ catalogue as YAML in Git, and how the pieces fit. Nothing on screen is mocked up
   </Card>
   <Card title="Governed by default" icon="approve-check">
     Routes decide which agent answers whom. Guardrail agents check input and output. Budgets cap
-    tokens per agent, model, user or tenant. Every service checks tokens and roles itself.
+    tokens per agent, model, user or tenant. Every service checks tokens and roles itself, and
+    token exchange (RFC 8693) gives MCP servers and APIs a token meant only for them.
   </Card>
   <Card title="Any API becomes tools" icon="puzzle">
     Point Baton at an OpenAPI document or a WSDL, by URL, pasted or uploaded. Tick the operations
@@ -53,6 +49,16 @@ catalogue as YAML in Git, and how the pieces fit. Nothing on screen is mocked up
     Agents with an output schema become `AGENT` steps of
     [EventConductor](https://github.com/miguelperezcolom/eventconductor) workflows. A durable
     worker runs them and the process branches on the JSON they return.
+  </Card>
+  <Card title="Flows" icon="seti:pipeline">
+    Draw automations in the console: a webhook, a schedule or an event starts them, and they call
+    agents and catalogued API operations, with retries and idempotency. Baton keeps them;
+    EventConductor runs them. [Flows](/guides/flows/)
+  </Card>
+  <Card title="Your own Claude Code, remotely" icon="seti:shell">
+    Run Claude Code on the server with your own Claude subscription and your repositories, and
+    ask it things from the chat, or leave it working on background tasks.
+    [Claude Code accounts](/catalogues/claude-code-accounts/)
   </Card>
   <Card title="Runs anywhere, models included" icon="laptop">
     `docker compose up` runs the whole platform locally on Ollama, with no API key. Switch to

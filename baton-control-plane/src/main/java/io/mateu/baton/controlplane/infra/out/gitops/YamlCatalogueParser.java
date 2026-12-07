@@ -7,6 +7,7 @@ import io.mateu.baton.controlplane.application.out.gitops.DesiredCatalogue;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.AgentManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.ApiMcpManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.BudgetManifest;
+import io.mateu.baton.controlplane.application.out.gitops.manifest.FlowManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.LlmManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.McpManifest;
 import io.mateu.baton.controlplane.application.out.gitops.manifest.RagManifest;
@@ -46,6 +47,8 @@ final class YamlCatalogueParser {
         var agents = new ArrayList<AgentManifest>();
         var budgets = new ArrayList<BudgetManifest>();
         var routes = new ArrayList<RouteManifest>();
+        var flows = new ArrayList<FlowManifest>();
+        var claudeCodeAccounts = new ArrayList<io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest>();
 
         for (var entry : files.entrySet()) {
             var file = entry.getKey();
@@ -65,14 +68,18 @@ final class YamlCatalogueParser {
                 case "agent" -> agents.add(convert(node, AgentManifest.class, file));
                 case "budget" -> budgets.add(convert(node, BudgetManifest.class, file));
                 case "route" -> routes.add(convert(node, RouteManifest.class, file));
+                case "flow" -> flows.add(convert(node, FlowManifest.class, file));
+                case "claudecode" -> claudeCodeAccounts.add(convert(node,
+                        io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest.class, file));
                 default -> throw new IllegalStateException("File '" + file + "' has kind '" + kind
-                        + "', which is not one of llm, mcp, apimcp, rag, agent, budget, route.");
+                        + "', which is not one of llm, mcp, apimcp, rag, agent, budget, route, flow, claudecode.");
             }
         }
-        log.info("GitOps read {} llm, {} mcp, {} apimcp, {} rag, {} agent, {} budget, {} route from {}",
+        log.info("GitOps read {} llm, {} mcp, {} apimcp, {} rag, {} agent, {} budget, {} route, {} flow, {} claudecode from {}",
                 llms.size(), mcps.size(), apiMcps.size(), rags.size(), agents.size(), budgets.size(),
-                routes.size(), origin);
-        return new DesiredCatalogue(llms, mcps, apiMcps, rags, agents, budgets, routes);
+                routes.size(), flows.size(), claudeCodeAccounts.size(), origin);
+        return new DesiredCatalogue(llms, mcps, apiMcps, rags, agents, budgets, routes, flows,
+                claudeCodeAccounts);
     }
 
     private static JsonNode parse(String filePath, String body) {

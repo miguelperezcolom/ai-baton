@@ -41,6 +41,7 @@ Actuator exposes `health`, `info` and `prometheus` under `/actuator`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `BATON_AGENT_URL` | `http://localhost:8095` | Agent runtime base URL. Peer and guardrail A2A URLs are this plus `/a2a/{agentId}`. |
+| `BATON_CLAUDE_CODE_URL` | `http://localhost:8120` | `baton-claude-code` base URL. A Claude Code agent is served this plus `/accounts/{account}`. |
 | `BATON_DEFAULT_AGENT_ID` | `assistant` | The agent that answers when no route matches and the request names no default. Also the id of the seeded agent. |
 | `BATON_USAGE_RETENTION_DAYS` | `90` | Days of token usage kept. Never less than 32. |
 | `BATON_USAGE_PURGE_CRON` | `0 30 3 * * *` | When old usage rows are deleted (Spring cron, with seconds). |
@@ -111,6 +112,13 @@ Those tokens are also checked against `BATON_OIDC_ISSUER` and `BATON_OIDC_JWKS_U
 | `BATON_A2A_MAX_DEPTH` | `2` | Maximum A2A hops after a person's prompt. |
 | `BATON_A2A_TIMEOUT_SECONDS` | `120` | Timeout of one A2A call, including the other agent's turn. |
 | `BATON_LLM_TIMEOUT` | `PT5M` | How long one model call may take, the first token included (ISO-8601 duration). Applies to OpenAI and OpenAI-compatible models, in chat and in the workflow worker. |
+| `BATON_AGENT_DB_URL` | | JDBC URL of the PostgreSQL database for saved conversations and agent state. Empty: they are kept in memory (lost on a restart, not shared between replicas). See [Conversations and state](/guides/conversations-and-state/). |
+| `BATON_AGENT_DB_USERNAME` | | Its user. |
+| `BATON_AGENT_DB_PASSWORD` | | Its password. |
+| `BATON_AGENT_DB_SCHEMA` | | Schema to create and migrate (Flyway, on start). Compose uses `baton_agent`. Empty: the user's default schema. |
+| `BATON_AGENT_DB_POOL_SIZE` | `10` | Connection pool size. |
+| `BATON_CONVERSATION_HISTORY_MESSAGES` | `20` | How many of a conversation's last messages the model is shown, for agents that do not set `historyMessages`. |
+| `BATON_CONVERSATION_RETENTION_DAYS` | `180` | A conversation is deleted this many days after its last message. |
 | `BATON_CAPTURE_CONTENT` | `none` | What traces keep of conversations: `none`, `redacted` or `full`. |
 | `BATON_CAPTURE_MAX_CHARS` | `16384` | Maximum length of a captured value. |
 | `BATON_TRACING_SAMPLING` | `0.0` | Trace sampling probability. |
@@ -158,6 +166,30 @@ Readiness (`/actuator/health/readiness`) stays down until the runtime has reache
 | `BATON_OIDC_AUDIENCE` | | Required audience, when set. |
 | `BATON_OIDC_ROLES_CLAIM` | `realm_access.roles` | Claim path of the roles. |
 | `BATON_OIDC_TENANT_CLAIM` | `tenant` | Claim path of the tenant. |
+
+## Baton Claude Code runner
+
+`baton-claude-code`, `src/main/resources/application.yaml`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SERVER_PORT` | `8120` | HTTP port. |
+| `BATON_CONTROL_PLANE_URL` | `http://localhost:8110` | Where the accounts are read from. Use the internal address. |
+| `BATON_CLAUDE_CODE_ACCOUNTS_TTL` | `30s` | How long an account read is reused: how late a replaced token or a disabled account takes effect. |
+| `BATON_CLAUDE_CODE_BINARY` | `claude` | The CLI. |
+| `BATON_CLAUDE_CODE_WORKSPACES` | `/workspaces` | One directory per account: its `HOME` and its work tree. Keep it on a volume. |
+| `BATON_CLAUDE_CODE_MAX_TURNS_PER_ACCOUNT` | `2` | Requests that may run at once for one account. |
+| `BATON_CLAUDE_CODE_MAX_TURNS` | `8` | Requests that may run at once in total. |
+| `BATON_SERVICE_ACCOUNT_PREFIX` | `service-account-` | How a service's token (a flow) is told from a person's. |
+| `BATON_CLAUDE_CODE_MAX_QUEUED_TASKS` | `20` | Background tasks an account may have waiting. |
+| `BATON_CLAUDE_CODE_TASK_RETRY` | `15s` | How long a task waits before trying again when its account is at its turn limit. |
+| `BATON_CLAUDE_CODE_TASK_PAUSE_WAIT` | `2m` | A task asked to pause stops at its next safe point (no tool at work), or after this at the latest. |
+| `BATON_ACTIVITY_ADMIN_ROLE` | `baton-activity-admin` | The role that sees everyone's tasks in [Agent activity](/guides/agent-activity/) and may pause, resume or cancel them. |
+| `BATON_CLAUDE_CODE_TASK_TOOLS_URL` | `http://127.0.0.1:${SERVER_PORT}` | Where a task's Claude Code reaches this service's MCP server for its progress tools. The CLI runs in the same container, so the default fits. |
+| `BATON_SMTP_HOST`, `BATON_SMTP_PORT` (`587`), `BATON_SMTP_USERNAME`, `BATON_SMTP_PASSWORD` | | Mail server for the accounts' `notifyEmail`. Unset: no email. `BATON_SMTP_AUTH` and `BATON_SMTP_STARTTLS` default to `true`. |
+| `BATON_MAIL_FROM` | `baton@localhost` | Sender of those emails. |
+| `BATON_SERVICE_TOKEN` | | Sent on `/internal/**` calls. |
+| `BATON_OIDC_ISSUER`, `BATON_OIDC_JWKS_URI`, `BATON_OIDC_AUDIENCE` | | As for the agent runtime. Without the JWKS URI every request is refused (503). |
 
 ## Baton compose variables
 

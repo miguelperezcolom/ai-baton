@@ -68,8 +68,9 @@ an agent; a valid token without it gets 403. Empty (the default) lets anyone wit
 chat. The compose realm has a `baton-user` role for this purpose, but compose does not set
 `BATON_USER_ROLE`.
 
-The caller's token is forwarded to the agent's MCP servers and peer agents, so they act for the
-same person, and its `sub`, roles and tenant decide routes and budgets.
+The caller's token is passed to the agent's MCP servers as each server's `callerToken` says (see
+"Baton token exchange"), and forwarded to peer agents, so they act for the same person; its `sub`,
+roles and tenant decide routes and budgets.
 
 ## The Baton service token
 
@@ -125,17 +126,100 @@ logged. `FORWARD_CALLER` passes the MCP caller's own `Authorization` header to t
 checks the caller itself: only use it with APIs that trust the same identity provider, since the
 caller's token is shown to them. OAuth2 client-credentials tokens are kept in memory only.
 
+## Baton token exchange
+
+Forwarding a person's token as it came lets the receiver check who is calling, but also lets it
+reuse the token against anything else that accepts it. Token exchange (OAuth 2.0 Token Exchange,
+RFC 8693) trades the token at the identity provider for one meant for a single audience: the same
+person and roles, accepted by that service alone.
+
+| Where | Setting | What happens |
+|---|---|---|
+| Agent runtime → MCP server | the server's `callerToken: EXCHANGE` and `tokenAudience` | The agent exchanges the caller's token for `tokenAudience`, as the client `BATON_TOKEN_EXCHANGE_CLIENT_ID` / `_CLIENT_SECRET` at `BATON_TOKEN_EXCHANGE_TOKEN_URL`. Without that client, or if the exchange is refused, the server gets no token and is skipped for the prompt. `FORWARD` (the default) sends the token as it came; `NONE`, nothing. |
+| api-mcp → API | the API's auth `TOKEN_EXCHANGE` with `tokenUrl`, `clientId`, `audience` and the client secret | api-mcp exchanges the token of whoever called the tool for `audience`. |
+
+Exchanged tokens are cached per caller and audience until 30 seconds before they expire, keyed by
+a hash of the caller's token. Flows have no person's token to exchange (they run later, as
+EventConductor's client): they use the API's own credential, and the run records who started it.
+
+### Keycloak setup for Baton token exchange
+
+Keycloak 26.2 or later (standard token exchange). The compose realm has it for the agent runtime
+and api-mcp:
+
+- the confidential clients `baton-agent` and `baton-api-mcp`, with "Standard token exchange"
+  enabled (`standard.token.exchange.enabled`);
+- audience mappers on `baton-console`, so a person's token includes `baton-agent` and
+  `baton-api-mcp` in `aud`: Keycloak exchanges only a token whose audience includes the client
+  asking.
+
+For each service that should receive exchanged tokens, make its audience available to the client
+that asks: an audience mapper (`included.client.audience` = the service's client id) on
+`baton-agent` for an MCP server, on `baton-api-mcp` for an API. Keycloak refuses any other
+audience ("Requested audience not available"). Tokens that reach the agent from another client
+(an app calling the chat API) need `baton-agent` in their audience too.
+
+Verified against Keycloak 26.8: the exchanged token carries only the requested `aud`, the same
+user and realm roles, and `azp` the exchanging client.
+
+## Baton operations gateway authorization
+
+`POST /ops/{api}/{tool}` on `baton-api-mcp` is how flows call catalogued operations. A call needs:
+
+- a verified token with the role `BATON_OPS_REQUIRED_ROLE` (default `flow-runner`), and one of the
+  tool's `requiredRoles` when it has any; with no token verification configured every call is 503;
+- the header `X-Baton-Flow` naming an enabled Baton flow whose saved definition calls that very
+  operation (Baton stamps it on publication; see [Which operations a flow may call](/guides/flows/#which-operations-a-flow-may-call)). `BATON_OPS_FLOW_GRANTS_ENABLED=false` turns this check off.
+
+Runs started from the console record who started them (`flow_run`, and the process variable
+`batonStartedBy`); see [Running a Baton flow](/guides/flows/#running-a-baton-flow).
+
 ## Baton Keycloak realm example
 
 `deploy/compose/keycloak/realm-baton.json` is a working realm `baton`:
 
-- realm roles `baton-admin`, `baton-user`, `workflow-agent-executor`;
+- realm roles `baton-admin`, `baton-user`, `baton-activity-admin`, `workflow-agent-executor`,
+  `flow-runner`;
 - client `baton-console`: public, standard flow, PKCE `S256`, redirect URIs
-  `http://localhost:8480/*` and `http://localhost:8110/*`;
+  `http://localhost:8480/*` and `http://localhost:8110/*`, with audience mappers adding `baton-agent` and
+  `baton-api-mcp` to `aud`;
+- clients `baton-agent` and `baton-api-mcp`: confidential, standard token exchange on, secrets
+  `dev-baton-agent-secret` and `dev-baton-api-mcp-secret` (see "Baton token exchange");
+- client `eventconductor-flows`: confidential, service account with realm role `flow-runner`,
+  secret `dev-eventconductor-flows-secret` (Baton flows);
 - client `workflow-agent-executor`: confidential, service accounts only, secret
   `dev-workflow-agent-executor-secret`, audience mapper `workflow-agent-executor`;
-- user `dev` / `dev` with `baton-admin` and `baton-user`;
+- user `dev` / `dev` with `baton-admin`, `baton-user` and `baton-activity-admin` (so the support
+  view can be tried locally);
 - `sslRequired: none`, access tokens valid for 900 seconds.
+
+## Baton Claude Code authorization
+
+A [Claude Code account](/catalogues/claude-code-accounts/) is one person's subscription and runs a
+shell on the server, so it is guarded more tightly than an agent:
+
+- The control plane resolves an agent that runs on it only for the account's `owner` (the token's
+  `preferred_username` or `sub`). Anyone else, whatever route sent them, is refused.
+- `baton-claude-code` verifies the caller's token itself, like the agent runtime, and checks the
+  owner again. A peer agent forwards the original caller's token, so A2A gets the same check.
+- A Baton service's token (`service-account-…`, e.g. a flow step) is refused unless the account
+  sets `allowServiceCallers`.
+- The image runs as a non-root user, writing only to its `/workspaces` volume. Claude Code's
+  environment holds only `HOME`, `PATH`, the OAuth token and the GitHub token.
+- `/internal/claude-code-accounts` hands out the tokens in the clear, behind the service token,
+  as the other `/internal/**` endpoints. `baton-claude-code` itself is never published: in compose
+  it has no port on the host.
+
+`permissionMode` and the tool lists bound what Claude Code may do without asking; with no one to
+ask, anything else is refused. `BYPASS_PERMISSIONS` removes that bound.
+
+**Agent activity.** A person sees and controls only the background tasks of the accounts they own,
+and `baton-claude-code` enforces it, whatever the console shows. Everyone's tasks need
+`baton-activity-admin` (`BATON_ACTIVITY_ADMIN_ROLE`): a role of its own, because `baton-admin`
+(the console) is held by whoever edits catalogues, and seeing what other people's Claude Code is
+working on is more than that. An activity administrator may pause, resume and cancel anyone's
+task, each recorded in the task's history with their name; asking for a task in someone's name and
+answering their task's question stay the owner's. See [Agent activity](/guides/agent-activity/).
 
 ## Before running Baton in production
 

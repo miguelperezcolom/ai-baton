@@ -34,15 +34,20 @@ public record CataloguedApi(String id, String name, String kind, String baseUrl,
 
     /**
      * How to authenticate to the API. {@code type} is one of FROM_SPEC, NONE, BEARER, API_KEY,
-     * BASIC, OAUTH2_CLIENT_CREDENTIALS, FORWARD_CALLER, WS_SECURITY; the secret it needs, when it
+     * BASIC, OAUTH2_CLIENT_CREDENTIALS, FORWARD_CALLER, TOKEN_EXCHANGE, WS_SECURITY; the secret it needs, when it
      * needs one, is {@link CataloguedApi#secret()}.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Auth(String type, String username, String keyName, String keyIn,
-                       String tokenUrl, String clientId, String scope) {
+                       String tokenUrl, String clientId, String scope, String audience) {
+
+        public Auth(String type, String username, String keyName, String keyIn,
+                    String tokenUrl, String clientId, String scope) {
+            this(type, username, keyName, keyIn, tokenUrl, clientId, scope, null);
+        }
 
         public static Auth fromSpec() {
-            return new Auth("FROM_SPEC", null, null, null, null, null, null);
+            return new Auth("FROM_SPEC", null, null, null, null, null, null, null);
         }
     }
 

@@ -55,11 +55,72 @@ public class Agent {
     Enabled enabled;
     Time created;
     Map<String, Object> outputSchema;
+    /**
+     * The Claude Code account this agent runs on, or null for an agent that calls its model. When
+     * set, the agent is Claude Code with that person's subscription: no LLM, MCP servers or RAG
+     * sources of its own (Claude Code brings its tools), and only the account's owner may use it.
+     */
+    io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId claudeCodeAccountId;
+    /**
+     * The state the agent works with, as declared ({@link io.mateu.baton.commons.state.StateDefinition}'s
+     * shape: field name → {type, …}); empty for a stateless agent. Kept in its normal form, checked
+     * when set.
+     */
+    Map<String, Object> state = Map.of();
+    /** How many of a conversation's last messages its model is shown; null for the runtime's default. */
+    Integer historyMessages;
+
+    /** Stateless, with the runtime's history window: how agents were before they had state. */
+    public Agent(AgentId id, Name name, SystemPrompt systemPrompt, LlmId llmId,
+                 List<McpId> mcpIds, List<RagId> ragIds, List<AgentId> peerAgentIds,
+                 String description, Enabled enabled, Time created, Map<String, Object> outputSchema,
+                 io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId claudeCodeAccountId) {
+        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created,
+                outputSchema, claudeCodeAccountId, Map.of(), null);
+    }
+
+    public Agent(AgentId id, Name name, SystemPrompt systemPrompt, LlmId llmId,
+                 List<McpId> mcpIds, List<RagId> ragIds, List<AgentId> peerAgentIds,
+                 String description, Enabled enabled, Time created, Map<String, Object> outputSchema) {
+        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created,
+                outputSchema, null);
+    }
 
     public Agent(AgentId id, Name name, SystemPrompt systemPrompt, LlmId llmId,
                  List<McpId> mcpIds, List<RagId> ragIds, List<AgentId> peerAgentIds,
                  String description, Enabled enabled, Time created) {
-        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created, null);
+        this(id, name, systemPrompt, llmId, mcpIds, ragIds, peerAgentIds, description, enabled, created, null, null);
+    }
+
+    /**
+     * What the agent runs on: a Claude Code account, or (null) its model. It needs one of the two:
+     * an agent with neither has nothing to answer with.
+     */
+    public void runOn(io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeAccountId accountId) {
+        if (accountId == null && llmId == null) {
+            throw new IllegalArgumentException("Agent '" + id + "' needs an LLM or a Claude Code account");
+        }
+        this.claudeCodeAccountId = accountId;
+    }
+
+    /** @throws IllegalArgumentException naming the field and why, e.g. {@code state.nights: …} */
+    public void defineState(Map<String, ?> declaration) {
+        this.state = io.mateu.baton.commons.state.StateDefinition.parse(declaration).toMap();
+    }
+
+    public Map<String, Object> getState() {
+        return state == null ? Map.of() : state;
+    }
+
+    public void keepHistory(Integer messages) {
+        if (messages != null && (messages < 0 || messages > 200)) {
+            throw new IllegalArgumentException("historyMessages is between 0 and 200");
+        }
+        this.historyMessages = messages;
+    }
+
+    public boolean runsOnClaudeCode() {
+        return claudeCodeAccountId != null;
     }
 
     public void defineOutputSchema(Map<String, Object> schema) {

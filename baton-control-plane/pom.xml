@@ -23,6 +23,11 @@
             <artifactId>json-schema-validator</artifactId>
                     </dependency>
         <dependency>
+            <!-- Flows are published as commits to a Git repository EventConductor imports from. -->
+            <groupId>org.eclipse.jgit</groupId>
+            <artifactId>org.eclipse.jgit</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.nimbusds</groupId>
             <artifactId>nimbus-jose-jwt</artifactId>
                     </dependency>
@@ -183,6 +188,53 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+            <plugin>
+                <!-- The flow editor is EventConductor's own graph component (a Lit web component),
+                     taken from the engine's released jar rather than copied into this repository:
+                     the same version the deployment runs, and nothing to keep in sync by hand. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>flow-editor-component</id>
+                        <phase>generate-resources</phase>
+                        <goals>
+                            <goal>unpack</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>io.mateu.workflow</groupId>
+                                    <artifactId>workflow-engine</artifactId>
+                                    <version>${eventconductor.version}</version>
+                                    <includes>META-INF/resources/eventconductor/workflow-graph.js</includes>
+                                    <outputDirectory>${project.build.directory}/flow-editor</outputDirectory>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>flow-editor-resources</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF/resources/flows</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>${project.build.directory}/flow-editor/META-INF/resources/eventconductor</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

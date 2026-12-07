@@ -115,6 +115,8 @@ public class ReconcileCatalogueUseCase {
     private static final String AGENT = "agent";
     private static final String BUDGET = "budget";
     private static final String ROUTE = "route";
+    private static final String FLOW = "flow";
+    private static final String CLAUDE_CODE = "claudecode";
 
     private final CatalogueSource source;
     private final CredentialResolver credentials;
@@ -128,6 +130,8 @@ public class ReconcileCatalogueUseCase {
     private final AgentQueryService agentQuery;
     private final BudgetQueryService budgetQuery;
     private final RouteQueryService routeQuery;
+    private final io.mateu.baton.controlplane.application.out.query.FlowQueryService flowQuery;
+    private final io.mateu.baton.controlplane.application.out.query.ClaudeCodeAccountQueryService claudeCodeQuery;
 
     private final CreateLlmUseCase createLlm;
     private final UpdateLlmUseCase updateLlm;
@@ -153,6 +157,13 @@ public class ReconcileCatalogueUseCase {
     private final CreateRouteUseCase createRoute;
     private final UpdateRouteUseCase updateRoute;
     private final DeleteRouteUseCase deleteRoute;
+    private final io.mateu.baton.controlplane.application.usecases.flow.CreateFlowUseCase createFlow;
+    private final io.mateu.baton.controlplane.application.usecases.flow.UpdateFlowUseCase updateFlow;
+    private final io.mateu.baton.controlplane.application.usecases.flow.DeleteFlowUseCase deleteFlow;
+    private final io.mateu.baton.controlplane.application.usecases.claudecode.CreateClaudeCodeAccountUseCase createClaudeCode;
+    private final io.mateu.baton.controlplane.application.usecases.claudecode.UpdateClaudeCodeAccountUseCase updateClaudeCode;
+    private final io.mateu.baton.controlplane.application.usecases.claudecode.DeleteClaudeCodeAccountUseCase deleteClaudeCode;
+    private final io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretUseCase replaceClaudeCodeSecret;
 
     private final ReentrantLock lock = new ReentrantLock();
 
@@ -189,10 +200,16 @@ public class ReconcileCatalogueUseCase {
             desired.llms().forEach(m -> upsertLlm(m, report));
             desired.mcps().forEach(m -> upsertMcp(m, report));
             desired.apiMcps().forEach(m -> upsertApiMcp(m, report));
+            desired.claudeCodeAccounts().forEach(m -> upsertClaudeCode(m, report));
             desired.rags().forEach(m -> upsertRag(m, report));
             desired.agents().forEach(m -> upsertAgent(m, report));
             desired.budgets().forEach(m -> upsertBudget(m, report));
             desired.routes().forEach(m -> upsertRoute(m, report));
+            desired.flows().forEach(m -> upsertFlow(m, report));
+
+            deleteRemoved(FLOW, ids(desired.flows(), io.mateu.baton.controlplane.application.out.gitops.manifest.FlowManifest::id),
+                    id -> flowQuery.getById(id).isPresent(),
+                    id -> deleteFlow.handle(new io.mateu.baton.controlplane.application.usecases.flow.DeleteFlowCommand(List.of(id))), report);
 
             deleteRemoved(ROUTE, ids(desired.routes(), RouteManifest::id),
                     id -> routeQuery.getById(id).isPresent(),
@@ -203,6 +220,10 @@ public class ReconcileCatalogueUseCase {
             deleteRemoved(AGENT, ids(desired.agents(), AgentManifest::id),
                     id -> agentQuery.getById(id).isPresent(),
                     id -> deleteAgent.handle(new DeleteAgentCommand(List.of(id))), report);
+            deleteRemoved(CLAUDE_CODE, ids(desired.claudeCodeAccounts(),
+                            io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest::id),
+                    id -> claudeCodeQuery.getById(id).isPresent(),
+                    id -> deleteClaudeCode.handle(new io.mateu.baton.controlplane.application.usecases.claudecode.DeleteClaudeCodeAccountCommand(List.of(id))), report);
             deleteRemoved(RAG, ids(desired.rags(), RagManifest::id),
                     id -> ragQuery.getById(id).isPresent(),
                     id -> deleteRag.handle(new DeleteRagCommand(List.of(id))), report);
@@ -241,13 +262,14 @@ public class ReconcileCatalogueUseCase {
             var name = orId(m.name(), m.id());
             if (exists) {
                 updateLlm.handle(new UpdateLlmCommand(m.id(), name, m.provider(), m.model(),
-                        m.baseUrl(), m.temperature(), m.maxTokens(), enabled(m.enabled())));
+                        m.baseUrl(), m.temperature(), m.maxTokens(), enabled(m.enabled()),
+                        m.workloadIdentity()));
             } else {
                 createLlm.handle(new CreateLlmCommand(m.id(), name, m.provider(), m.model(),
-                        m.baseUrl(), m.temperature(), m.maxTokens(), null));
+                        m.baseUrl(), m.temperature(), m.maxTokens(), null, m.workloadIdentity()));
                 if (!enabled(m.enabled())) {
                     updateLlm.handle(new UpdateLlmCommand(m.id(), name, m.provider(), m.model(),
-                            m.baseUrl(), m.temperature(), m.maxTokens(), false));
+                            m.baseUrl(), m.temperature(), m.maxTokens(), false, m.workloadIdentity()));
                 }
             }
             resolveCredential(m);
@@ -272,13 +294,14 @@ public class ReconcileCatalogueUseCase {
             var name = orId(m.name(), m.id());
             if (exists) {
                 updateMcp.handle(new UpdateMcpCommand(m.id(), name, m.url(), m.transport(),
-                        m.timeoutSeconds(), m.description(), enabled(m.enabled())));
+                        m.timeoutSeconds(), m.description(), enabled(m.enabled()), m.callerToken(),
+                        m.tokenAudience()));
             } else {
                 createMcp.handle(new CreateMcpCommand(m.id(), name, m.url(), m.transport(),
-                        m.timeoutSeconds(), m.description()));
+                        m.timeoutSeconds(), m.description(), m.callerToken(), m.tokenAudience()));
                 if (!enabled(m.enabled())) {
                     updateMcp.handle(new UpdateMcpCommand(m.id(), name, m.url(), m.transport(),
-                            m.timeoutSeconds(), m.description(), false));
+                            m.timeoutSeconds(), m.description(), false, m.callerToken(), m.tokenAudience()));
                 }
             }
         });
@@ -309,6 +332,47 @@ public class ReconcileCatalogueUseCase {
             resolveApiCredential(m);
             exposeTools(m);
         });
+    }
+
+    private void upsertClaudeCode(io.mateu.baton.controlplane.application.out.gitops.manifest.ClaudeCodeAccountManifest m,
+                                  Report report) {
+        guardAndRun(CLAUDE_CODE, m.id(), () -> claudeCodeQuery.getById(m.id()).isPresent(), report, exists -> {
+            var name = orId(m.name(), m.id());
+            var settings = new io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeSettings(
+                    m.repositories(), m.model(), m.permissionMode(),
+                    m.allowedTools() == null
+                            ? io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.ClaudeCodeSettings.DEFAULT_ALLOWED_TOOLS
+                            : m.allowedTools(),
+                    m.disallowedTools(), m.maxTurns(),
+                    m.timeoutMinutes() == null ? 0 : m.timeoutMinutes(),
+                    m.appendSystemPrompt(), Boolean.TRUE.equals(m.allowServiceCallers()),
+                    m.taskTimeoutMinutes() == null ? 0 : m.taskTimeoutMinutes(), m.notifyEmail(), m.notifyUrl(),
+                    Boolean.TRUE.equals(m.remoteControl()), m.pluginMarketplaces(), m.plugins(), m.skills());
+            if (!exists) {
+                createClaudeCode.handle(new io.mateu.baton.controlplane.application.usecases.claudecode.CreateClaudeCodeAccountCommand(m.id(), name, m.owner(),
+                        m.description(), settings));
+            }
+            updateClaudeCode.handle(new io.mateu.baton.controlplane.application.usecases.claudecode.UpdateClaudeCodeAccountCommand(m.id(), name, m.owner(),
+                    m.description(), settings, enabled(m.enabled())));
+            resolveClaudeCodeSecret(m.id(), m.tokenEnv(),
+                    io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretCommand.Which.TOKEN);
+            resolveClaudeCodeSecret(m.id(), m.githubTokenEnv(),
+                    io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretCommand.Which.GITHUB_TOKEN);
+        });
+    }
+
+    private void resolveClaudeCodeSecret(String id, String env,
+                                         io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretCommand.Which which) {
+        if (env == null || env.isBlank()) {
+            return;
+        }
+        var secret = credentials.resolve(env);
+        if (secret == null || secret.isBlank()) {
+            log.warn("Claude Code account '{}' names {} env '{}', which resolves to nothing — "
+                    + "leaving the stored one as it is.", id, which, env);
+            return;
+        }
+        replaceClaudeCodeSecret.handle(new io.mateu.baton.controlplane.application.usecases.claudecode.ReplaceClaudeCodeSecretCommand(id, which, secret));
     }
 
     private void resolveApiCredential(ApiMcpManifest m) {
@@ -346,7 +410,7 @@ public class ReconcileCatalogueUseCase {
     private static ApiAuth apiAuth(ApiMcpManifest m) {
         var a = m.auth();
         return a == null ? null : new ApiAuth(a.type(), a.username(), a.keyName(), a.keyIn(),
-                a.tokenUrl(), a.clientId(), a.scope());
+                a.tokenUrl(), a.clientId(), a.scope(), a.audience());
     }
 
     private void upsertRag(RagManifest m, Report report) {
@@ -380,13 +444,16 @@ public class ReconcileCatalogueUseCase {
             var peerIds = m.peers() == null ? List.<String>of() : m.peers();
             if (exists) {
                 updateAgent.handle(new UpdateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                        mcpIds, ragIds, peerIds, m.description(), enabled(m.enabled()), m.outputSchema()));
+                        mcpIds, ragIds, peerIds, m.description(), enabled(m.enabled()), m.outputSchema(), m.claudeCode(), m.state(),
+                        m.historyMessages()));
             } else {
                 createAgent.handle(new CreateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                        mcpIds, ragIds, peerIds, m.description(), m.outputSchema()));
+                        mcpIds, ragIds, peerIds, m.description(), m.outputSchema(), m.claudeCode(), m.state(),
+                        m.historyMessages()));
                 if (!enabled(m.enabled())) {
                     updateAgent.handle(new UpdateAgentCommand(m.id(), name, m.systemPrompt(), m.llm(),
-                            mcpIds, ragIds, peerIds, m.description(), false, m.outputSchema()));
+                            mcpIds, ragIds, peerIds, m.description(), false, m.outputSchema(), m.claudeCode(), m.state(),
+                            m.historyMessages()));
                 }
             }
         });
@@ -427,6 +494,26 @@ public class ReconcileCatalogueUseCase {
                     updateRoute.handle(new UpdateRouteCommand(m.id(), name, priority, m.role(),
                             m.tenant(), m.locale(), m.routePrefix(), m.channel(), m.targetAgent(), input, output,
                             m.guardrailFailure(), false));
+                }
+            }
+        });
+    }
+
+    private void upsertFlow(io.mateu.baton.controlplane.application.out.gitops.manifest.FlowManifest m, Report report) {
+        guardAndRun(FLOW, m.id(), () -> flowQuery.getById(m.id()).isPresent(), report, exists -> {
+            var name = orId(m.name(), m.id());
+            var definition = m.definition() == null ? null
+                    : m.definition() instanceof String text ? text
+                    : writeJson(m.definition());
+            if (exists) {
+                updateFlow.handle(new io.mateu.baton.controlplane.application.usecases.flow.UpdateFlowCommand(
+                        m.id(), name, m.description(), definition, enabled(m.enabled())));
+            } else {
+                createFlow.handle(new io.mateu.baton.controlplane.application.usecases.flow.CreateFlowCommand(
+                        m.id(), name, m.description(), definition));
+                if (!enabled(m.enabled())) {
+                    updateFlow.handle(new io.mateu.baton.controlplane.application.usecases.flow.UpdateFlowCommand(
+                            m.id(), name, m.description(), definition, false));
                 }
             }
         });
@@ -490,6 +577,14 @@ public class ReconcileCatalogueUseCase {
 
     private static <T> Set<String> ids(List<T> manifests, java.util.function.Function<T, String> id) {
         return manifests.stream().map(id).collect(Collectors.toSet());
+    }
+
+    private static String writeJson(Object value) {
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(value);
+        } catch (Exception e) {
+            throw new IllegalArgumentException("The flow's definition cannot be written as JSON");
+        }
     }
 
     private static boolean enabled(Boolean value) {
