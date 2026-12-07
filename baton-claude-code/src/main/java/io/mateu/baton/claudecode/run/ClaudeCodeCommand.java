@@ -21,6 +21,16 @@ public final class ClaudeCodeCommand {
 
     public static List<String> arguments(String binary, Account account, UUID session, boolean resume,
                                          String agentSystemPrompt) {
+        return arguments(binary, account, session, resume, agentSystemPrompt, null);
+    }
+
+    /**
+     * @param taskTools the {@code --mcp-config} of a background task's own tools ({@link TaskTools}),
+     *                  or null for a chat turn: with it, the task's paragraph of system prompt and
+     *                  those tools allowed without asking
+     */
+    public static List<String> arguments(String binary, Account account, UUID session, boolean resume,
+                                         String agentSystemPrompt, String taskTools) {
         var args = new ArrayList<String>();
         args.add(binary);
         args.add("-p");
@@ -38,7 +48,14 @@ public final class ClaudeCodeCommand {
             args.add("--max-turns");
             args.add(String.valueOf(account.maxTurns()));
         }
+        if (taskTools != null) {
+            args.add("--mcp-config");
+            args.add(taskTools);
+        }
         var system = systemPrompt(account.appendSystemPrompt(), agentSystemPrompt);
+        if (taskTools != null) {
+            system = system == null ? TaskTools.SYSTEM_PROMPT : system + "\n\n" + TaskTools.SYSTEM_PROMPT;
+        }
         if (system != null) {
             args.add("--append-system-prompt");
             args.add(system);
@@ -51,9 +68,13 @@ public final class ClaudeCodeCommand {
             args.add("--disallowedTools");
             args.addAll(account.disallowedTools());
         }
-        if (!account.allowedTools().isEmpty()) {
+        var allowed = new ArrayList<>(account.allowedTools());
+        if (taskTools != null) {
+            allowed.addAll(TaskTools.allowed());
+        }
+        if (!allowed.isEmpty()) {
             args.add("--allowedTools");
-            args.addAll(account.allowedTools());
+            args.addAll(allowed);
         }
         return args;
     }

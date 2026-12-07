@@ -24,6 +24,19 @@ public sealed interface TurnEvent {
         public String type() { return "tool"; }
     }
 
+    /**
+     * A tool call that says how the work goes rather than doing any of it: Claude Code's own plan
+     * ({@code TodoWrite}, {@code TaskCreate}, {@code TaskUpdate}) or Baton's task tools
+     * ({@code report_progress}, {@code needs_input}). Read by the background tasks; never streamed
+     * to a caller, which already gets the matching {@link Tool} event.
+     *
+     * @param tool  the tool's name as Claude Code calls it
+     * @param input its input, as Claude Code sent it
+     */
+    record Signal(String tool, tools.jackson.databind.JsonNode input) implements TurnEvent {
+        public String type() { return "signal"; }
+    }
+
     /** The turn finished. {@code text} is Claude Code's final answer. */
     record Result(String text, boolean error, String sessionId, Usage usage, Double costUsd,
                   long durationMs, int numTurns) implements TurnEvent {

@@ -72,13 +72,23 @@ public class TurnRunner {
         return problems;
     }
 
-    /** What the caller asks: the conversation it continues, the message, and the agent's own prompt. */
+    /**
+     * What the caller asks: the conversation it continues, the message, and the agent's own prompt.
+     *
+     * @param task whether it is a background task's run: then Claude Code gets the task's own
+     *             tools to report progress and ask ({@link TaskTools})
+     */
     public record Turn(String conversation, String message, String agentSystemPrompt, String caller,
-                       Integer timeoutMinutes) {
+                       Integer timeoutMinutes, boolean task) {
 
         /** With the account's own timeout. */
         public Turn(String conversation, String message, String agentSystemPrompt, String caller) {
-            this(conversation, message, agentSystemPrompt, caller, null);
+            this(conversation, message, agentSystemPrompt, caller, null, false);
+        }
+
+        public Turn(String conversation, String message, String agentSystemPrompt, String caller,
+                    Integer timeoutMinutes) {
+            this(conversation, message, agentSystemPrompt, caller, timeoutMinutes, false);
         }
     }
 
@@ -92,10 +102,22 @@ public class TurnRunner {
     private static final class Running {
         final Process process;
         volatile String stopped;
+        /** A pause was asked for: stop at the next point where no tool is at work. */
+        volatile boolean pausing;
+        /** Tool calls made and not answered yet. */
+        final java.util.concurrent.atomic.AtomicInteger working = new java.util.concurrent.atomic.AtomicInteger();
 
         Running(Process process) {
             this.process = process;
         }
+    }
+
+    private TaskTools taskTools;
+
+    /** The task tools a background task's run gets; without them a task runs as a chat turn does. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTaskTools(TaskTools taskTools) {
+        this.taskTools = taskTools;
     }
 
     /**
@@ -151,8 +173,20 @@ public class TurnRunner {
     private TurnEvent execute(Account account, Turn turn, Workspace workspace, UUID session,
                               Consumer<TurnEvent> events) throws IOException {
         var resume = workspace.started(session);
+        var toolsKey = turn.task() && taskTools != null ? taskTools.open() : null;
+        try {
+            return execute(account, turn, workspace, session, resume, toolsKey, events);
+        } finally {
+            if (taskTools != null) {
+                taskTools.close(toolsKey);
+            }
+        }
+    }
+
+    private TurnEvent execute(Account account, Turn turn, Workspace workspace, UUID session, boolean resume,
+                              String toolsKey, Consumer<TurnEvent> events) throws IOException {
         var builder = new ProcessBuilder(ClaudeCodeCommand.arguments(binary, account, session, resume,
-                turn.agentSystemPrompt()))
+                turn.agentSystemPrompt(), toolsKey == null ? null : taskTools.mcpConfig(toolsKey)))
                 .directory(workspace.work().toFile());
         builder.environment().clear();
         builder.environment().putAll(ClaudeCodeCommand.environment(account, workspace));
@@ -189,10 +223,20 @@ public class TurnRunner {
                         if (event instanceof TurnEvent.Started) {
                             workspace.markStarted(session);
                         }
+                        if (event instanceof TurnEvent.Tool) {
+                            current.working.incrementAndGet();
+                        }
                         if (event instanceof TurnEvent.Result) {
                             end = event;
                         }
                         events.accept(event);
+                    }
+                    var answered = StreamJsonEvents.toolResults(line);
+                    if (answered > 0) {
+                        current.working.addAndGet(-answered);
+                    }
+                    if (current.pausing && current.stopped == null && current.working.get() <= 0) {
+                        stop(current, "was paused");
                     }
                 }
             }
@@ -234,6 +278,33 @@ public class TurnRunner {
             return false;
         }
         stop(current, "was cancelled");
+        return true;
+    }
+
+    /**
+     * Pauses the running turn of a conversation: it stops at the next point where no tool is at
+     * work (a command half run, a file half written), or after {@code wait} at the latest. Claude
+     * Code keeps the session as it was, so the next turn in that conversation resumes it with its
+     * whole history.
+     *
+     * @return whether one was running
+     */
+    public boolean pause(String accountId, String conversation, Duration wait) {
+        var session = new Workspace(workspaces, accountId).session(accountId, conversation);
+        var current = running.get(session);
+        if (current == null) {
+            return false;
+        }
+        current.pausing = true;
+        if (current.working.get() <= 0) {
+            stop(current, "was paused");
+        } else {
+            timers.schedule(() -> {
+                if (current.stopped == null) {
+                    stop(current, "was paused");
+                }
+            }, wait.toMillis(), TimeUnit.MILLISECONDS);
+        }
         return true;
     }
 
