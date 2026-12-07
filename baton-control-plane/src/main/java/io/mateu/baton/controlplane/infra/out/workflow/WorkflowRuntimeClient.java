@@ -55,9 +55,13 @@ public class WorkflowRuntimeClient {
             return new Reply(response.statusCode(), response.body());
         };
     }
+    /** The worker could not be reached at all: it is not deployed, or it is down. */
+    public static final class Unavailable extends IllegalStateException {
+        Unavailable() { super("Workflow runtime is unavailable"); }
+    }
     public List<Summary> list(String bearer) {
         try { return JsonDocuments.MAPPER.readValue(call("GET", "", null, bearer), new TypeReference<List<Summary>>() {}); }
-        catch (IllegalArgumentException e) { throw e; }
+        catch (IllegalArgumentException | IllegalStateException e) { throw e; }
         catch (Exception e) { throw new IllegalStateException("Invalid workflow runtime execution list"); }
     }
     public String details(String executionId, String bearer) {
@@ -100,7 +104,7 @@ public class WorkflowRuntimeClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw new IllegalStateException("Workflow runtime request interrupted");
         } catch (IllegalArgumentException | IllegalStateException e) { throw e; }
-        catch (Exception e) { throw new IllegalStateException("Workflow runtime is unavailable"); }
+        catch (Exception e) { throw new Unavailable(); }
     }
     public static String pretty(Object value) {
         try { return JsonDocuments.MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(value); }
