@@ -40,6 +40,7 @@ public class TurnRunner {
 
     private static final int STDERR_TAIL = 4_000;
     private static final Duration GRACE = Duration.ofSeconds(10);
+    private static final Duration SAFE_POINT_GRACE = Duration.ofMillis(1500);
 
     private final String binary;
     private final Path workspaces;
@@ -104,6 +105,7 @@ public class TurnRunner {
         volatile String stopped;
         /** A pause was asked for: stop at the next point where no tool is at work. */
         volatile boolean pausing;
+        volatile boolean pauseScheduled;
         /** Tool calls made and not answered yet. */
         final java.util.concurrent.atomic.AtomicInteger working = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -236,7 +238,7 @@ public class TurnRunner {
                         current.working.addAndGet(-answered);
                     }
                     if (current.pausing && current.stopped == null && current.working.get() <= 0) {
-                        stop(current, "was paused");
+                        pauseSoon(current);
                     }
                 }
             }
@@ -297,7 +299,7 @@ public class TurnRunner {
         }
         current.pausing = true;
         if (current.working.get() <= 0) {
-            stop(current, "was paused");
+            pauseSoon(current);
         } else {
             timers.schedule(() -> {
                 if (current.stopped == null) {
@@ -306,6 +308,24 @@ public class TurnRunner {
             }, wait.toMillis(), TimeUnit.MILLISECONDS);
         }
         return true;
+    }
+
+    /**
+     * Stops a run asked to pause, a moment after a tool's result came back: Claude Code writes the
+     * result to its session after printing it, and a run stopped in between resumes thinking the
+     * tool was cut short. Not if another tool started meanwhile: then the next result is awaited.
+     */
+    private void pauseSoon(Running current) {
+        if (current.pauseScheduled) {
+            return;
+        }
+        current.pauseScheduled = true;
+        timers.schedule(() -> {
+            current.pauseScheduled = false;
+            if (current.stopped == null && current.working.get() <= 0) {
+                stop(current, "was paused");
+            }
+        }, SAFE_POINT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
     }
 
     private void stop(Running current, String why) {

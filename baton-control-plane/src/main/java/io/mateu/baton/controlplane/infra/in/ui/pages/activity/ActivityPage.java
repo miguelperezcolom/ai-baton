@@ -17,10 +17,8 @@ import io.mateu.uidl.annotations.TriggerType;
 import io.mateu.uidl.data.FieldStereotype;
 import io.mateu.uidl.data.Message;
 import io.mateu.uidl.data.NotificationVariant;
-import io.mateu.uidl.data.Option;
 import io.mateu.uidl.data.State;
 import io.mateu.uidl.interfaces.HttpRequest;
-import io.mateu.uidl.interfaces.OptionsSupplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Service;
@@ -60,7 +58,7 @@ import java.util.function.Supplier;
         timeoutMillis = ActivityPage.REFRESH_MILLIS, background = true)
 @Trigger(type = TriggerType.OnValueChange, actionId = "refresh", propertyName = "allAgents")
 @Trigger(type = TriggerType.OnValueChange, actionId = "load", propertyName = "task")
-public class ActivityPage implements OptionsSupplier {
+public class ActivityPage {
 
     static final int REFRESH_MILLIS = 5_000;
     static final int RESULT_SHOWN = 4_000;
@@ -85,7 +83,7 @@ public class ActivityPage implements OptionsSupplier {
     String summary;
 
     @Section("Details")
-    @Stereotype(FieldStereotype.select)
+    @io.mateu.uidl.annotations.Lookup(search = ActivityTaskOptions.class, label = ActivityTaskOptions.class)
     @Help("The task to look at and act on. The ones that need you come first.")
     String task;
 
@@ -183,21 +181,6 @@ public class ActivityPage implements OptionsSupplier {
             return List.of(new Message(said.apply(t)), new State(this));
         } catch (ClaudeCodeActivityClient.RefusedException e) {
             return List.of(error(e.getMessage()));
-        }
-    }
-
-    @Override
-    public List<Option> options(String fieldName, HttpRequest request) {
-        if (!"task".equals(fieldName)) {
-            return List.of();
-        }
-        try {
-            return ordered(client.activity(allAgents && admin, bearer(request)).tasks()).stream()
-                    .map(t -> new Option(key(t), (t.needsInput() ? "❓ " : "") + t.title() + " · " + t.id()
-                            + " · " + stateLabel(t) + (allAgents ? " · " + t.owner() : "")))
-                    .toList();
-        } catch (ClaudeCodeActivityClient.RefusedException e) {
-            return List.of();
         }
     }
 
