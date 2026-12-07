@@ -1,0 +1,67 @@
+# Builds the documentation site (doc/, Astro + Starlight), so a broken page fails the pull request.
+#
+# Publishing is Netlify's own: the site is linked to this repository and builds it as the root
+# netlify.toml says (deploy previews for pull requests, production for main). The deploy step below
+# is the mateu/eventconductor arrangement, for when Netlify's Git builds are turned off; it needs:
+#   NETLIFY_AUTH_TOKEN  personal access token of the Netlify account that owns the site
+#   NETLIFY_SITE_ID     the site's API id (Site configuration → General → Site details)
+# Without them the deploy step is skipped with a notice, never failed.
+name: Docs
+
+on:
+  pull_request:
+    paths:
+      - 'doc/**'
+      - '.github/workflows/docs.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'doc/**'
+      - '.github/workflows/docs.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: doc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The version doc/netlify.toml pins for the Netlify builds.
+          node-version: 22
+          cache: npm
+          cache-dependency-path: doc/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Deploy to Netlify (production)
+        if: github.event_name != 'pull_request'
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
+            echo "::notice::NETLIFY_AUTH_TOKEN / NETLIFY_SITE_ID not configured — skipping the deploy."
+            exit 0
+          fi
+          # At an exact version, without install hooks, outside the project — not `npx --yes …@latest`.
+          npm install --prefix "$RUNNER_TEMP/netlify" --no-save --ignore-scripts netlify-cli@27.12.0
+          "$RUNNER_TEMP/netlify/node_modules/.bin/netlify" deploy --dir=dist --prod --no-build \
+            --site "$NETLIFY_SITE_ID" --auth "$NETLIFY_AUTH_TOKEN" \
+            --message "${GITHUB_SHA::9} ${GITHUB_EVENT_NAME}"

@@ -78,6 +78,12 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
             + "the OpenAPI document declares, or the WSDL's service address.")
     String baseUrl;
 
+    @Multiline
+    @HiddenInList
+    @Help("For whoever reads this catalogue. What a MODEL reads is each tool's own description, "
+            + "below.")
+    String description;
+
     @Section("Description document")
     @HiddenInList
     @Help("Where the OpenAPI document or WSDL is fetched from. Leave empty when you paste or "
@@ -98,11 +104,6 @@ public class ApiMcpViewModel implements CatalogueEditor<ApiMcpDto> {
             + "above is only the base for relative imports in a WSDL.")
     String specContent;
 
-    @Multiline
-    @HiddenInList
-    @Help("For whoever reads this catalogue. What a MODEL reads is each tool's own description, "
-            + "below.")
-    String description;
 
     @Section("Authentication")
     @HiddenInList

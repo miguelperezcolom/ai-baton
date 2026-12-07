@@ -46,7 +46,7 @@ public class HandbookIngester {
     public void ingestInBackground(String ragId) {
         var docs = loadDocs();
         if (docs.isEmpty()) {
-            log.warn("No handbook documents were bundled (classpath baton-docs/*.md) — nothing to ingest.");
+            log.warn("No handbook documents were bundled (classpath baton-docs/**/*.md) — nothing to ingest.");
             return;
         }
         var thread = new Thread(() -> ingestWithRetry(ragId, docs), "handbook-ingest");
@@ -86,17 +86,52 @@ public class HandbookIngester {
         var texts = new ArrayList<String>();
         try {
             var resources = new PathMatchingResourcePatternResolver()
-                    .getResources("classpath:baton-docs/*.md");
-            // Sorted by filename so a numbered corpus ingests in a stable order.
-            java.util.Arrays.sort(resources, java.util.Comparator.comparing(Resource::getFilename));
+                    .getResources("classpath:baton-docs/**/*.md");
+            // Sorted by path so the corpus ingests in a stable order.
+            java.util.Arrays.sort(resources, java.util.Comparator.comparing(HandbookIngester::pathOf));
             for (var resource : resources) {
                 try (var in = resource.getInputStream()) {
-                    texts.add(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                    texts.add(asPlainMarkdown(new String(in.readAllBytes(), StandardCharsets.UTF_8)));
                 }
             }
         } catch (Exception e) {
             log.warn("Could not read bundled handbook documents: {}", e.toString());
         }
         return texts;
+    }
+
+    private static String pathOf(Resource resource) {
+        try {
+            return resource.getURL().toString();
+        } catch (Exception e) {
+            return String.valueOf(resource.getFilename());
+        }
+    }
+
+    private static final java.util.regex.Pattern FRONTMATTER =
+            java.util.regex.Pattern.compile("\\A---\\R(.*?)\\R---\\R?", java.util.regex.Pattern.DOTALL);
+    private static final java.util.regex.Pattern TITLE =
+            java.util.regex.Pattern.compile("(?m)^title:\\s*(.+)$");
+
+    /**
+     * The site's pages carry YAML frontmatter for the docs generator. The model needs none of it but
+     * the title, which becomes the page's heading so each chunk still says what it is about.
+     */
+    static String asPlainMarkdown(String page) {
+        var frontmatter = FRONTMATTER.matcher(page);
+        if (!frontmatter.find()) {
+            return page;
+        }
+        var body = page.substring(frontmatter.end()).stripLeading();
+        var title = TITLE.matcher(frontmatter.group(1));
+        if (!title.find()) {
+            return body;
+        }
+        var text = title.group(1).strip();
+        if (text.length() >= 2 && (text.startsWith("\"") && text.endsWith("\"")
+                || text.startsWith("'") && text.endsWith("'"))) {
+            text = text.substring(1, text.length() - 1).replace("\\\"", "\"");
+        }
+        return "# " + text + "\n\n" + body;
     }
 }

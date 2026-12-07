@@ -1,0 +1,10 @@
+# The documentation site (https://baton.mateu.io): Netlify builds doc/ from this repository on every
+# pull request (a deploy preview) and on main (production). The pages are doc/src/content/docs.
+[build]
+  base = "doc"
+  command = "npm ci && npm run build"
+  publish = "dist"
+
+[build.environment]
+  # Astro needs Node ^20.19 or >=22.12.
+  NODE_VERSION = "22"
