@@ -144,17 +144,16 @@ public class TaskQueue {
      * the control plane. Null when it cannot be read: then only an administrator sees them.
      */
     private String ownerOf(String accountId) {
-        var known = owners.get(accountId);
-        if (known != null) {
-            return known;
-        }
-        try {
-            var owner = accounts.get(accountId).owner();
-            owners.put(accountId, owner);
-            return owner;
-        } catch (RuntimeException e) {
-            return null;
-        }
+        // "" remembers an account that could not be read, so a page refreshing does not ask again.
+        var known = owners.computeIfAbsent(accountId, id -> {
+            try {
+                var owner = accounts.get(id).owner();
+                return owner == null ? "" : owner;
+            } catch (RuntimeException e) {
+                return "";
+            }
+        });
+        return known.isEmpty() ? null : known;
     }
 
     public Optional<Task> get(String accountId, String id) {
@@ -188,18 +187,18 @@ public class TaskQueue {
             return found;
         }
         cancelled.add(id);
-        var task = record(found.get(), actor, "cancelled", null);
+        var task = found.get();
         if (task.state() == Task.State.QUEUED || task.state() == Task.State.PAUSED) {
-            var done = task.ended(Task.State.CANCELLED, task.state() == Task.State.PAUSED
+            var done = record(task, actor, "cancelled", null).ended(Task.State.CANCELLED,
+                    task.state() == Task.State.PAUSED
                     ? "Cancelled while it was paused." : "Cancelled before it started.", null, null, clock.instant());
             store.save(done);
             cancelled.remove(id);
             return Optional.of(done);
         }
-        live.put(id, task);
-        store.save(task);
+        var stopping = save(live.computeIfPresent(id, (k, t) -> record(t, actor, "cancelled", null)), task);
         stopWhenStarted(accountId, task, () -> runner.cancel(accountId, task.conversation()));
-        return Optional.of(task);
+        return Optional.of(stopping);
     }
 
     /**
@@ -226,10 +225,9 @@ public class TaskQueue {
                     throw new ConflictException("Task " + id + " is already stopping.");
                 }
                 pausing.put(id, actor == null ? new Actor(null, false) : actor);
-                var stopping = record(task, actor, "paused", null).progressing("Pausing at the next safe point…",
-                        task.tools());
-                live.put(id, stopping);
-                store.save(stopping);
+                // Atomically with the run's own updates, so neither loses the other's.
+                var stopping = save(live.computeIfPresent(id, (k, t) -> record(t, actor, "paused", null)
+                        .progressing("Pausing at the next safe point…", t.tools())), task);
                 stopWhenStarted(accountId, task, () -> runner.pause(accountId, task.conversation(), pauseWait));
                 return Optional.of(stopping);
             }
@@ -280,6 +278,15 @@ public class TaskQueue {
             throw new IllegalArgumentException("An answer needs some text.");
         }
         return Optional.of(requeue(record(task, actor, "answered", null), answer.strip()));
+    }
+
+    /** Saves what a live update gave; when the run had just ended (none), what is stored stays. */
+    private Task save(Task updated, Task fallback) {
+        if (updated != null) {
+            store.save(updated);
+            return updated;
+        }
+        return fallback;
     }
 
     private Task requeue(Task task, String next) {
@@ -423,19 +430,15 @@ public class TaskQueue {
     }
 
     private void progress(String id, String now, List<String> tools, Instant[] saved) {
-        var task = live.get(id);
-        if (task == null) {
-            return;
-        }
         List<String> copy;
         synchronized (tools) {
             copy = List.copyOf(tools);
         }
-        if (pausing.containsKey(id)) {
-            now = "Pausing at the next safe point… (" + now + ")";
+        var said = pausing.containsKey(id) ? "Pausing at the next safe point… (" + now + ")" : now;
+        var updated = live.computeIfPresent(id, (k, t) -> t.progressing(said, copy));
+        if (updated == null) {
+            return;
         }
-        var updated = task.progressing(now, copy);
-        live.put(id, updated);
         if (Duration.between(saved[0], clock.instant()).compareTo(SAVE_EVERY) >= 0) {
             saved[0] = clock.instant();
             store.save(updated);
