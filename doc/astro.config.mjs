@@ -31,6 +31,7 @@ function rehypePreMermaid() {
 }
 
 export default defineConfig({
+	site: 'https://baton.mateu.io',
 	markdown: {
 		rehypePlugins: [rehypePreMermaid],
 	},
