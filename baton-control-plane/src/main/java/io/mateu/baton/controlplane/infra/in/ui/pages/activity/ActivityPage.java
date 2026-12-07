@@ -169,6 +169,27 @@ public class ActivityPage {
                 t -> "CANCELLED".equals(t.state()) ? "Cancelled." : "Stopping it…");
     }
 
+    @Toolbar
+    @Action(confirmationRequired = true, confirmationTitle = "Remove this task?",
+            confirmationMessage = "Only a task that has ended. Its record and work tree go; what it left uncommitted "
+                    + "is committed to its branch, and the branch is kept while it holds work found on no other branch.")
+    public Object remove(HttpRequest request) {
+        if (task == null) {
+            return List.of(error("Choose a task first."));
+        }
+        try {
+            var removed = client.remove(account(task), id(task), bearer(request));
+            task = null;
+            message = null;
+            refresh(request);
+            var said = removed.kept() == null || removed.kept().isEmpty() ? "Removed, with its work tree."
+                    : "Removed. Kept: " + String.join("; ", removed.kept());
+            return List.of(new Message(said), new State(this));
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            return List.of(error(e.getMessage()));
+        }
+    }
+
     private Object act(HttpRequest request, Supplier<TaskView> action,
                        java.util.function.Function<TaskView, String> said) {
         if (task == null) {
@@ -312,6 +333,12 @@ public class ActivityPage {
                 .append(" since it started · ").append(t.runs()).append(t.runs() == 1 ? " run" : " runs")
                 .append(" · ").append(t.toolsUsed()).append(" tool uses")
                 .append(t.costUsd() == null ? "" : String.format(Locale.ROOT, " · $%.2f", t.costUsd()))
+                .append("</small></p>")
+                .append("<p style=\"margin:0 0 8px 0\"><small>Model <code>")
+                .append(t.model() == null ? "account's" : esc(t.model())).append("</code> · effort <code>")
+                .append(t.effort() == null ? "account's" : esc(t.effort())).append("</code>")
+                .append(t.branch() == null ? " · in the account's work tree"
+                        : " · branch <code>" + esc(t.branch()) + "</code>")
                 .append("</small></p>");
         if (t.step() != null) {
             out.append("<p style=\"margin:0 0 4px 0\"><b>Step:</b> ").append(esc(t.step())).append("</p>");

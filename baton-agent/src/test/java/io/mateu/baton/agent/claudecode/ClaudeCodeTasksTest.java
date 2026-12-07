@@ -32,7 +32,13 @@ class ClaudeCodeTasksTest {
             int status = 200;
             if (path.endsWith("/tasks") && "POST".equals(exchange.getRequestMethod())) {
                 status = 202;
-                answer = "{\"id\":\"ab12cd34\",\"state\":\"QUEUED\",\"title\":\"Fix the build\",\"ahead\":1}";
+                answer = body.contains("\"model\"")
+                        ? "{\"id\":\"ab12cd34\",\"state\":\"QUEUED\",\"title\":\"Fix the build\",\"ahead\":0,"
+                        + "\"model\":\"sonnet\",\"effort\":\"high\",\"branch\":\"baton/task-ab12cd34\"}"
+                        : "{\"id\":\"ab12cd34\",\"state\":\"QUEUED\",\"title\":\"Fix the build\",\"ahead\":1}";
+            } else if ("DELETE".equals(exchange.getRequestMethod())) {
+                answer = "{\"id\":\"ab12cd34\",\"branch\":\"baton/task-ab12cd34\",\"kept\":"
+                        + "[\"app: branch baton/task-ab12cd34 kept, 2 commit(s) on no other branch\"]}";
             } else if (path.endsWith("/tasks")) {
                 answer = "[{\"id\":\"ab12cd34\",\"state\":\"RUNNING\",\"title\":\"Fix the build\",\"seconds\":125,"
                         + "\"progress\":\"Running mvn test\"},{\"id\":\"cc00cc00\",\"state\":\"RUNNING\",\"title\":\"Plan\","
@@ -110,7 +116,26 @@ class ClaudeCodeTasksTest {
         assertTrue(answer.contains("1 task is ahead"), answer);
         assertEquals("POST /accounts/anas/tasks Bearer ana {\"message\":\"Fix the build\\nthen push\","
                 + "\"systemPrompt\":\"Answer in Spanish.\",\"agentId\":\"my-code\",\"llmId\":\"claude-code:anas\","
-                + "\"model\":\"opus\"}", seen.getFirst());
+                + "\"llmModel\":\"opus\"}", seen.getFirst());
+    }
+
+    @Test
+    void task_takes_a_model_and_an_effort_before_its_text_and_remove_says_what_it_kept() {
+        var tasks = new ClaudeCodeTasks();
+        var answer = tasks.handle(config, "Bearer ana", "/task --model sonnet --effort=high Fix the build").orElseThrow();
+        assertTrue(answer.contains("Runs with model sonnet, effort high, on branch `baton/task-ab12cd34`. It starts now"),
+                answer);
+        assertEquals("POST /accounts/anas/tasks Bearer ana {\"message\":\"Fix the build\",\"model\":\"sonnet\","
+                + "\"effort\":\"high\",\"systemPrompt\":\"Answer in Spanish.\",\"agentId\":\"my-code\","
+                + "\"llmId\":\"claude-code:anas\",\"llmModel\":\"opus\"}", seen.getFirst());
+        assertTrue(tasks.handle(config, "Bearer ana", "/task --effort max").orElseThrow().startsWith("Say what to do"));
+        assertEquals(1, seen.size());
+
+        var removed = tasks.handle(config, "Bearer ana", "/remove ab12cd34").orElseThrow();
+        assertTrue(removed.startsWith("Task `ab12cd34` removed, and its work tree."), removed);
+        assertTrue(removed.contains("- app: branch baton/task-ab12cd34 kept, 2 commit(s)"), removed);
+        assertTrue(seen.contains("DELETE /accounts/anas/tasks/ab12cd34 Bearer ana "), seen.toString());
+        assertTrue(tasks.handle(config, "Bearer ana", "/remove").orElseThrow().startsWith("Say which task"));
     }
 
     @Test

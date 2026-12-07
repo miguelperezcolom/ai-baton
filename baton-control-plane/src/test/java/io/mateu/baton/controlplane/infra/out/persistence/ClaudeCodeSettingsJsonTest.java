@@ -25,6 +25,24 @@ class ClaudeCodeSettingsJsonTest {
         assertThat(s.remoteControl()).isFalse();
         assertThat(s.plugins()).isEmpty();
         assertThat(s.skills()).isEmpty();
+        assertThat(s.effort()).isNull();
+        assertThat(s.maxConcurrentTasks()).isEqualTo(ClaudeCodeSettings.DEFAULT_MAX_CONCURRENT_TASKS);
+    }
+
+    @Test
+    void effort_and_concurrent_tasks_are_validated_and_round_trip() throws Exception {
+        assertThatThrownBy(() -> concurrency(" extreme ", 2)).hasMessageContaining("low, medium, high, xhigh, max");
+        assertThatThrownBy(() -> concurrency(null, 11)).hasMessageContaining("At most 10");
+        assertThat(concurrency(null, 0).maxConcurrentTasks()).isEqualTo(2);
+        var ok = concurrency(" XHigh ", 4);
+        assertThat(ok.effort()).isEqualTo("xhigh");
+        assertThat(ClaudeCodeAccountDBRepository.readSettings(
+                new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(ok), "x")).isEqualTo(ok);
+    }
+
+    private static ClaudeCodeSettings concurrency(String effort, int maxConcurrentTasks) {
+        return new ClaudeCodeSettings(List.of(), "sonnet", ClaudeCodePermissionMode.PLAN, List.of(), List.of(), null,
+                30, null, false, 60, null, null, false, List.of(), List.of(), List.of(), effort, maxConcurrentTasks);
     }
 
     @Test

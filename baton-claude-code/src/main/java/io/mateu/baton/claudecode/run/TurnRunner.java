@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
@@ -41,12 +42,13 @@ public class TurnRunner {
     private static final int STDERR_TAIL = 4_000;
     private static final Duration GRACE = Duration.ofSeconds(10);
     private static final Duration SAFE_POINT_GRACE = Duration.ofMillis(1500);
+    private static final Duration ORPHAN_GRACE = Duration.ofSeconds(3);
 
     private final String binary;
     private final Path workspaces;
     private final Semaphore total;
     private final int perAccount;
-    private final Map<String, Semaphore> accounts = new ConcurrentHashMap<>();
+    private final Map<String, java.util.concurrent.atomic.AtomicInteger> accounts = new ConcurrentHashMap<>();
     private final Map<UUID, Running> running = new ConcurrentHashMap<>();
     private final Extensions extensions;
     private final ScheduledExecutorService timers = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -76,11 +78,15 @@ public class TurnRunner {
     /**
      * What the caller asks: the conversation it continues, the message, and the agent's own prompt.
      *
-     * @param task whether it is a background task's run: then Claude Code gets the task's own
-     *             tools to report progress and ask ({@link TaskTools})
+     * @param task   whether it is a background task's run: then Claude Code gets the task's own
+     *               tools to report progress and ask ({@link TaskTools})
+     * @param taskId the task whose own work tree ({@link Workspace#taskTree}) it runs in; null to
+     *               run in the account's work tree (a chat turn, or a task from before task work trees)
+     * @param model  {@code --model} for this run; null for the account's
+     * @param effort {@code --effort} for this run; null for the account's
      */
     public record Turn(String conversation, String message, String agentSystemPrompt, String caller,
-                       Integer timeoutMinutes, boolean task) {
+                       Integer timeoutMinutes, boolean task, String taskId, String model, String effort) {
 
         /** With the account's own timeout. */
         public Turn(String conversation, String message, String agentSystemPrompt, String caller) {
@@ -90,6 +96,12 @@ public class TurnRunner {
         public Turn(String conversation, String message, String agentSystemPrompt, String caller,
                     Integer timeoutMinutes) {
             this(conversation, message, agentSystemPrompt, caller, timeoutMinutes, false);
+        }
+
+        /** In the account's work tree, with its model and effort. */
+        public Turn(String conversation, String message, String agentSystemPrompt, String caller,
+                    Integer timeoutMinutes, boolean task) {
+            this(conversation, message, agentSystemPrompt, caller, timeoutMinutes, task, null, null, null);
         }
     }
 
@@ -108,6 +120,8 @@ public class TurnRunner {
         volatile boolean pauseScheduled;
         /** Tool calls made and not answered yet. */
         final java.util.concurrent.atomic.AtomicInteger working = new java.util.concurrent.atomic.AtomicInteger();
+        /** Its descendants, as every attempt to stop it found them. */
+        final Set<ProcessHandle> tree = ConcurrentHashMap.newKeySet();
 
         Running(Process process) {
             this.process = process;
@@ -131,27 +145,34 @@ public class TurnRunner {
     public TurnEvent run(Account account, Turn turn, Consumer<TurnEvent> events) {
         var workspace = new Workspace(workspaces, account.id());
         var session = workspace.session(account.id(), turn.conversation());
-        var accountSlots = accounts.computeIfAbsent(account.id(), id -> new Semaphore(perAccount));
+        var accountSlots = accounts.computeIfAbsent(account.id(), id -> new java.util.concurrent.atomic.AtomicInteger());
         if (running.containsKey(session)) {
             throw new BusyException("Claude Code is still working on the previous message of this "
                     + "conversation. Wait for it, or cancel it.");
         }
-        if (!accountSlots.tryAcquire()) {
+        var limit = perAccount(account);
+        if (accountSlots.getAndUpdate(n -> n < limit ? n + 1 : n) >= limit) {
             throw new BusyException("Claude Code account '" + account.id() + "' is already running "
-                    + perAccount + " turn(s). Try again when one finishes.");
+                    + limit + " turn(s). Try again when one finishes.");
         }
         if (!total.tryAcquire()) {
-            accountSlots.release();
+            accountSlots.decrementAndGet();
             throw new BusyException("baton-claude-code is running as many turns as it may. Try again shortly.");
         }
         var started = Instant.now();
         var tools = new LinkedHashSet<String>();
         TurnEvent last = null;
         try {
-            for (var problem : prepare(account, workspace)) {
+            var problems = prepare(account, workspace);
+            var directory = workspace.work();
+            if (turn.taskId() != null) {
+                problems.addAll(workspace.prepareTask(account, turn.taskId()));
+                directory = workspace.taskTree(turn.taskId());
+            }
+            for (var problem : problems) {
                 events.accept(new TurnEvent.Text("⚠ " + problem + "\n\n"));
             }
-            last = execute(account, turn, workspace, session, e -> {
+            last = execute(account, turn, workspace, directory, session, e -> {
                 if (e instanceof TurnEvent.Tool tool) {
                     tools.add(tool.name());
                 }
@@ -164,7 +185,7 @@ public class TurnRunner {
             return last;
         } finally {
             total.release();
-            accountSlots.release();
+            accountSlots.decrementAndGet();
             // Who, which account, how big, what it did and how it ended. Never the prompt or a token.
             log.info("Claude Code turn: account={} caller={} session={} promptChars={} tools={} took={}ms outcome={}",
                     account.id(), turn.caller(), session, turn.message() == null ? 0 : turn.message().length(),
@@ -172,12 +193,20 @@ public class TurnRunner {
         }
     }
 
-    private TurnEvent execute(Account account, Turn turn, Workspace workspace, UUID session,
+    /**
+     * How many turns of the account may run at once: the service's {@code max-turns-per-account},
+     * raised so that the account's concurrent tasks leave room for a chat turn beside them.
+     */
+    int perAccount(Account account) {
+        return Math.max(perAccount, account.maxConcurrentTasks() + 1);
+    }
+
+    private TurnEvent execute(Account account, Turn turn, Workspace workspace, Path directory, UUID session,
                               Consumer<TurnEvent> events) throws IOException {
         var resume = workspace.started(session);
         var toolsKey = turn.task() && taskTools != null ? taskTools.open() : null;
         try {
-            return execute(account, turn, workspace, session, resume, toolsKey, events);
+            return execute(account, turn, workspace, directory, session, resume, toolsKey, events);
         } finally {
             if (taskTools != null) {
                 taskTools.close(toolsKey);
@@ -185,11 +214,12 @@ public class TurnRunner {
         }
     }
 
-    private TurnEvent execute(Account account, Turn turn, Workspace workspace, UUID session, boolean resume,
-                              String toolsKey, Consumer<TurnEvent> events) throws IOException {
+    private TurnEvent execute(Account account, Turn turn, Workspace workspace, Path directory, UUID session,
+                              boolean resume, String toolsKey, Consumer<TurnEvent> events) throws IOException {
         var builder = new ProcessBuilder(ClaudeCodeCommand.arguments(binary, account, session, resume,
-                turn.agentSystemPrompt(), toolsKey == null ? null : taskTools.mcpConfig(toolsKey)))
-                .directory(workspace.work().toFile());
+                turn.agentSystemPrompt(), toolsKey == null ? null : taskTools.mcpConfig(toolsKey), turn.model(),
+                turn.effort()))
+                .directory(directory.toFile());
         builder.environment().clear();
         builder.environment().putAll(ClaudeCodeCommand.environment(account, workspace));
 
@@ -218,30 +248,12 @@ public class TurnRunner {
             } catch (IOException e) {
                 // The process exited before reading its prompt; what it printed says why.
             }
-            try (var out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = out.readLine()) != null) {
-                    for (var event : StreamJsonEvents.parse(line)) {
-                        if (event instanceof TurnEvent.Started) {
-                            workspace.markStarted(session);
-                        }
-                        if (event instanceof TurnEvent.Tool) {
-                            current.working.incrementAndGet();
-                        }
-                        if (event instanceof TurnEvent.Result) {
-                            end = event;
-                        }
-                        events.accept(event);
-                    }
-                    var answered = StreamJsonEvents.toolResults(line);
-                    if (answered > 0) {
-                        current.working.addAndGet(-answered);
-                    }
-                    if (current.pausing && current.stopped == null && current.working.get() <= 0) {
-                        pauseSoon(current);
-                    }
-                }
-            }
+            var result = new java.util.concurrent.atomic.AtomicReference<TurnEvent>();
+            var abandoned = new java.util.concurrent.atomic.AtomicBoolean();
+            var reader = Thread.ofVirtual().start(() -> read(process, workspace, session, current, result,
+                    abandoned, events));
+            awaitOutput(process, reader, abandoned);
+            end = result.get();
             process.waitFor(GRACE.toSeconds(), TimeUnit.SECONDS);
             stderrReader.join(Duration.ofSeconds(2));
         } catch (InterruptedException e) {
@@ -251,7 +263,7 @@ public class TurnRunner {
             timeout.cancel(false);
             running.remove(session, current);
             if (process.isAlive()) {
-                kill(process, true);
+                kill(current, true);
             }
         }
         if (current.stopped != null) {
@@ -328,28 +340,96 @@ public class TurnRunner {
         }, SAFE_POINT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
     }
 
+    /** Reads the stream-json output line by line until it ends, or until the turn stops waiting for it. */
+    private void read(Process process, Workspace workspace, UUID session, Running current,
+                      java.util.concurrent.atomic.AtomicReference<TurnEvent> end,
+                      java.util.concurrent.atomic.AtomicBoolean abandoned, Consumer<TurnEvent> events) {
+        try (var out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = out.readLine()) != null) {
+                synchronized (abandoned) {
+                    if (abandoned.get()) {
+                        return;
+                    }
+                    for (var event : StreamJsonEvents.parse(line)) {
+                        if (event instanceof TurnEvent.Started) {
+                            workspace.markStarted(session);
+                        }
+                        if (event instanceof TurnEvent.Tool) {
+                            current.working.incrementAndGet();
+                        }
+                        if (event instanceof TurnEvent.Result) {
+                            end.set(event);
+                        }
+                        events.accept(event);
+                    }
+                }
+                var answered = StreamJsonEvents.toolResults(line);
+                if (answered > 0) {
+                    current.working.addAndGet(-answered);
+                }
+                if (current.pausing && current.stopped == null && current.working.get() <= 0) {
+                    pauseSoon(current);
+                }
+            }
+        } catch (IOException e) {
+            // The output was closed: the process is gone.
+        }
+    }
+
+    /**
+     * Waits for the output to end. Normally it ends when Claude Code exits; but a process it started
+     * and that outlived it (a server started in the background, or a child spawned while it was
+     * being stopped, which is then no longer its descendant and cannot be found to be killed) can
+     * keep it open. So once Claude Code itself has exited, the output gets {@link #ORPHAN_GRACE} to
+     * end, and is then given up on: a stopped turn always ends.
+     */
+    private static void awaitOutput(Process process, Thread reader,
+                                    java.util.concurrent.atomic.AtomicBoolean abandoned) throws InterruptedException {
+        Instant exited = null;
+        while (!reader.join(Duration.ofMillis(100))) {
+            if (process.isAlive()) {
+                continue;
+            }
+            if (exited == null) {
+                exited = Instant.now();
+            } else if (Duration.between(exited, Instant.now()).compareTo(ORPHAN_GRACE) > 0) {
+                synchronized (abandoned) {
+                    abandoned.set(true);
+                }
+                log.warn("Claude Code exited but its output was still held open by a process it left behind: "
+                        + "no longer waiting for it");
+                return;
+            }
+        }
+    }
+
     private void stop(Running current, String why) {
         current.stopped = why;
-        kill(current.process, false);
-        timers.schedule(() -> kill(current.process, true), GRACE.toSeconds(), TimeUnit.SECONDS);
+        kill(current, false);
+        timers.schedule(() -> kill(current, true), GRACE.toSeconds(), TimeUnit.SECONDS);
     }
 
     /**
      * The whole tree: Claude Code runs commands of its own (a build, a test run), and one left alive
-     * would keep the output open and the turn waiting for it.
+     * would keep the output open and the turn waiting for it. The parent first, so it cannot start
+     * another child once its children are stopped; its children as they were just before, and as
+     * every earlier stop saw them, since once it is gone they are no longer its descendants.
      */
-    private static void kill(Process process, boolean forcibly) {
-        process.descendants().forEach(child -> {
-            if (forcibly) {
-                child.destroyForcibly();
-            } else {
-                child.destroy();
-            }
-        });
+    private static void kill(Running current, boolean forcibly) {
+        var process = current.process;
+        process.descendants().forEach(current.tree::add);
+        destroy(process.toHandle(), forcibly);
+        for (var child : current.tree) {
+            destroy(child, forcibly);
+        }
+    }
+
+    private static void destroy(ProcessHandle handle, boolean forcibly) {
         if (forcibly) {
-            process.destroyForcibly();
+            handle.destroyForcibly();
         } else {
-            process.destroy();
+            handle.destroy();
         }
     }
 
@@ -384,6 +464,17 @@ public class TurnRunner {
             return "failed: " + f.message();
         }
         return "unknown";
+    }
+
+    /** Whether Claude Code has a session for that conversation of the account already. */
+    public boolean started(String accountId, String conversation) {
+        var workspace = new Workspace(workspaces, accountId);
+        return workspace.started(workspace.session(accountId, conversation));
+    }
+
+    /** Removes a background task's own work tree: see {@link Workspace#removeTask}. */
+    public List<String> removeTaskTree(Account account, String taskId) throws IOException {
+        return new Workspace(workspaces, account.id()).removeTask(account, taskId);
     }
 
     /** For the health check: whether the CLI answers. */

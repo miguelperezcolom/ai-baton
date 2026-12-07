@@ -21,14 +21,19 @@ import java.util.regex.Pattern;
  * is answered here and never reaches Claude Code as a prompt:
  *
  * <ul>
- *   <li>{@code /task <what to do>}: queues it; it runs whether or not anyone is still connected;</li>
+ *   <li>{@code /task [--model <model>] [--effort <level>] <what to do>}: queues it; it runs whether
+ *       or not anyone is still connected, in a work tree of its own on branch {@code baton/task-<id>}.
+ *       {@code --model} is an alias (opus, sonnet, haiku, fable) or a full model id, {@code --effort}
+ *       one of low, medium, high, xhigh, max; without them, the account's;</li>
  *   <li>{@code /tasks}: the latest tasks, how far along each is and what it is doing;</li>
  *   <li>{@code /tasks <id>}: one task, with its result or its question;</li>
  *   <li>{@code /pause <id>}: stops one at its next safe point, keeping its conversation;</li>
  *   <li>{@code /resume <id> [instruction]}: carries a paused one on (told the instruction, or to
  *       carry on where it left off);</li>
  *   <li>{@code /answer <id> <answer>}: answers the question one ended with, and it carries on;</li>
- *   <li>{@code /cancel <id>}: cancels one waiting or paused, or stops one running.</li>
+ *   <li>{@code /cancel <id>}: cancels one waiting or paused, or stops one running;</li>
+ *   <li>{@code /remove <id>}: removes one that has ended, and its work tree (its branch is kept
+ *       while it holds work found on no other branch).</li>
  * </ul>
  *
  * <p>And for Remote Control (the account's Claude Code, opened from claude.ai/code or the Claude
@@ -50,7 +55,10 @@ public class ClaudeCodeTasks {
     private static final Pattern TASK = Pattern.compile("(?s)^/task\\s+(.+)$");
     private static final Pattern TASKS = Pattern.compile("^/tasks(?:\\s+([A-Za-z0-9-]+))?\\s*$");
     private static final Pattern CANCEL = Pattern.compile("^/cancel\\s+([A-Za-z0-9-]+)\\s*$");
-    private static final Pattern BARE = Pattern.compile("^/(pause|resume|answer|cancel)\\s*$");
+    private static final Pattern REMOVE = Pattern.compile("^/remove\\s+([A-Za-z0-9-]+)\\s*$");
+    private static final Pattern BARE = Pattern.compile("^/(pause|resume|answer|cancel|remove)\\s*$");
+    /** {@code --model sonnet} or {@code --effort=high}, before the task's text. */
+    private static final Pattern OPTION = Pattern.compile("(?s)^--(model|effort)(?:\\s+|=)(\\S+)\\s*(.*)$");
     private static final Pattern PAUSE = Pattern.compile("^/pause\\s+([A-Za-z0-9-]+)\\s*$");
     private static final Pattern RESUME = Pattern.compile("(?s)^/resume\\s+([A-Za-z0-9-]+)(?:\\s+(.+))?$");
     private static final Pattern ANSWER = Pattern.compile("(?s)^/answer\\s+([A-Za-z0-9-]+)(?:\\s+(.+))?$");
@@ -66,6 +74,7 @@ public class ClaudeCodeTasks {
     public static boolean isCommand(String message) {
         var m = message == null ? "" : message.strip();
         return TASK.matcher(m).matches() || TASKS.matcher(m).matches() || CANCEL.matcher(m).matches()
+                || REMOVE.matcher(m).matches()
                 || PAUSE.matcher(m).matches() || RESUME.matcher(m).matches() || ANSWER.matcher(m).matches()
                 || m.equals("/task") || BARE.matcher(m).matches() || LOGIN.matcher(m).matches() || REMOTE.matcher(m).matches()
                 || OTHER.matcher(m).matches();
@@ -90,13 +99,25 @@ public class ClaudeCodeTasks {
         try {
             var task = TASK.matcher(m);
             if (task.matches()) {
+                var asked = TaskOptions.parse(task.group(1));
+                if (asked.text().isBlank()) {
+                    return Optional.of("Say what to do after the options: `/task --model sonnet --effort high "
+                            + "run the tests and fix what fails`.");
+                }
                 var body = new LinkedHashMap<String, Object>();
-                body.put("message", task.group(1).strip());
+                body.put("message", asked.text());
+                if (asked.model() != null) {
+                    body.put("model", asked.model());
+                }
+                if (asked.effort() != null) {
+                    body.put("effort", asked.effort());
+                }
                 body.put("systemPrompt", config.systemPrompt());
                 body.put("agentId", config.agentId());
                 if (config.llm() != null) {
                     body.put("llmId", config.llm().id());
-                    body.put("model", config.llm().model());
+                    // What usage is counted against; "model" is Claude Code's for this task.
+                    body.put("llmModel", config.llm().model() == null ? "claude-code" : config.llm().model());
                 }
                 var node = send("POST", base, authorization, json.writeValueAsString(body));
                 if (node.problem() != null) {
@@ -105,6 +126,7 @@ public class ClaudeCodeTasks {
                 var t = node.body();
                 int ahead = t.path("ahead").asInt(0);
                 return Optional.of("Queued task `" + t.path("id").asText() + "`: " + t.path("title").asText() + "\n\n"
+                        + runsWith(t)
                         + (ahead == 0 ? "It starts now" : ahead + (ahead == 1 ? " task is" : " tasks are")
                         + " ahead of it") + ", and it keeps going even if you close this chat. "
                         + "`/tasks " + t.path("id").asText() + "` shows how it goes; `/cancel "
@@ -133,6 +155,20 @@ public class ClaudeCodeTasks {
             var control = control(base, authorization, m);
             if (control != null) {
                 return Optional.of(control);
+            }
+            var remove = REMOVE.matcher(m);
+            if (remove.matches()) {
+                var node = send("DELETE", base + "/" + remove.group(1), authorization, null);
+                if (node.problem() != null) {
+                    return Optional.of(node.problem());
+                }
+                var out = new StringBuilder("Task `" + remove.group(1) + "` removed, and its work tree.");
+                var kept = node.body().path("kept");
+                if (kept.isArray() && !kept.isEmpty()) {
+                    out.append(" Kept, because it holds work found nowhere else:\n");
+                    kept.forEach(k -> out.append("- ").append(k.asText()).append('\n'));
+                }
+                return Optional.of(out.toString());
             }
             var cancel = CANCEL.matcher(m);
             if (cancel.matches()) {
@@ -194,6 +230,42 @@ public class ClaudeCodeTasks {
             return r.problem() != null ? r.problem() : "Answer sent. Task `" + id + "` carries on: " + queued(r.body()) + ".";
         }
         return null;
+    }
+
+    /** The options before a task's text, and the text. */
+    record TaskOptions(String model, String effort, String text) {
+
+        static TaskOptions parse(String request) {
+            String model = null;
+            String effort = null;
+            var rest = request.strip();
+            var option = OPTION.matcher(rest);
+            while (option.matches()) {
+                if (option.group(1).equals("model")) {
+                    model = option.group(2);
+                } else {
+                    effort = option.group(2);
+                }
+                rest = option.group(3).strip();
+                option = OPTION.matcher(rest);
+            }
+            return new TaskOptions(model, effort, rest);
+        }
+    }
+
+    /** "Runs with model sonnet, effort high, on branch `baton/task-x`. "; "" when it says none of them. */
+    static String runsWith(JsonNode t) {
+        var parts = new java.util.ArrayList<String>();
+        if (t.hasNonNull("model")) {
+            parts.add("model " + t.path("model").asText());
+        }
+        if (t.hasNonNull("effort")) {
+            parts.add("effort " + t.path("effort").asText());
+        }
+        if (t.hasNonNull("branch")) {
+            parts.add("on branch `" + t.path("branch").asText() + "`");
+        }
+        return parts.isEmpty() ? "" : "Runs with " + String.join(", ", parts) + ". ";
     }
 
     private static String queued(JsonNode t) {
@@ -330,15 +402,18 @@ public class ClaudeCodeTasks {
         if (tasks.size() > LISTED) {
             out.append("\n…and ").append(tasks.size() - LISTED).append(" older.");
         }
-        return out.append("\n`/tasks <id>` shows one with its result; `/pause`, `/resume`, `/answer` and `/cancel <id>` "
-                + "act on it.").toString();
+        return out.append("\n`/tasks <id>` shows one with its result; `/pause`, `/resume`, `/answer`, `/cancel` and "
+                + "`/remove <id>` act on it.").toString();
     }
 
     static String detail(JsonNode t) {
         var out = new StringBuilder("**Task `").append(t.path("id").asText()).append("`** — ")
                 .append(t.path("title").asText()).append("\n\n")
                 .append(state(t)).append(" · ").append(duration(t.path("seconds").asLong()))
-                .append(" · ").append(t.path("toolsUsed").asInt()).append(" tool uses");
+                .append(" · ").append(t.path("toolsUsed").asInt()).append(" tool uses")
+                .append(t.hasNonNull("model") ? " · model " + t.path("model").asText() : "")
+                .append(t.hasNonNull("effort") ? " · effort " + t.path("effort").asText() : "")
+                .append(t.hasNonNull("branch") ? " · branch `" + t.path("branch").asText() + "`" : "");
         if (t.hasNonNull("total")) {
             out.append("\n\nProgress: ").append(bar(t)).append(t.hasNonNull("step") ? " — " + t.path("step").asText() : "");
         }

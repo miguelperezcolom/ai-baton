@@ -30,6 +30,33 @@ public final class FakeClaude {
                 """);
     }
 
+    /**
+     * Says where it runs and how it was called: {@code cwd=<dir> args=<arguments>}, after waiting
+     * for {@code $HOME/go} when the prompt is {@code wait} (so a test sees it running).
+     */
+    public static Path where(Path dir) throws IOException {
+        return script(dir, "claude-where", """
+                #!/bin/sh
+                prompt=$(cat)
+                echo '{"type":"system","subtype":"init","session_id":"s1","model":"m"}'
+                if [ "$prompt" = "wait" ]; then
+                  i=0; while [ ! -f "$HOME/go" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+                fi
+                printf '{"type":"result","subtype":"success","is_error":false,"result":"cwd=%s args=%s","session_id":"s1","num_turns":1,"duration_ms":5,"usage":{"input_tokens":1,"output_tokens":1}}\\n' "$(pwd -P)" "$*"
+                """);
+    }
+
+    /** Answers at once, but leaves a process behind that keeps its output open for 30 s. */
+    public static Path leavingAChild(Path dir) throws IOException {
+        return script(dir, "claude-child", """
+                #!/bin/sh
+                cat > /dev/null
+                echo '{"type":"system","subtype":"init","session_id":"s1","model":"m"}'
+                sleep 30 &
+                echo '{"type":"result","subtype":"success","is_error":false,"result":"done","session_id":"s1","num_turns":1,"duration_ms":5,"usage":{"input_tokens":1,"output_tokens":1}}'
+                """);
+    }
+
     /** Starts, then works until it is stopped. */
     public static Path slow(Path dir) throws IOException {
         return script(dir, "claude-slow", """
@@ -104,5 +131,13 @@ public final class FakeClaude {
     public static Account account(String id, String owner) {
         return new Account(id, id, owner, List.of(), "opus", "acceptEdits", List.of("Read", "Bash(git:*)"),
                 List.of(), null, 1, null, false, "sk-ant-oat-test", null);
+    }
+
+    /** With repositories, an effort and a number of tasks that may run at once. */
+    public static Account account(String id, String owner, List<String> repositories, String effort,
+                                  int maxConcurrentTasks) {
+        return new Account(id, id, owner, repositories, "opus", "acceptEdits", List.of("Read", "Bash(git:*)"),
+                List.of(), null, 1, null, false, "sk-ant-oat-test", null, 0, null, null, false, List.of(),
+                List.of(), List.of(), effort, maxConcurrentTasks);
     }
 }
