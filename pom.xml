@@ -44,7 +44,7 @@
     <properties>
         <java.version>21</java.version>
         <spring-ai.version>2.1.0</spring-ai.version>
-        <mateu.version>3.0.13</mateu.version>
+        <mateu.version>3.0.19</mateu.version>
         <!-- Newer than Boot's: older Lombok does not run on a JDK 25+ javac. -->
         <lombok.version>1.18.48</lombok.version>
         <nimbus-jose-jwt.version>10.5</nimbus-jose-jwt.version>
