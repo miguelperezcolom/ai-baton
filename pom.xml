@@ -51,7 +51,7 @@
         <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <!-- The EventConductor release Baton is built against: the flow editor's graph component
              is taken from its engine jar. Keep it equal to EVENTCONDUCTOR_VERSION in deploy/compose. -->
-        <eventconductor.version>2.42.1</eventconductor.version>
+        <eventconductor.version>2.45.0</eventconductor.version>
         <jgit.version>7.8.1.202611041320-r</jgit.version>
         <swagger-parser.version>2.1.33</swagger-parser.version>
         <!-- The MCP Java SDK Spring AI ${spring-ai.version} is built against. -->
