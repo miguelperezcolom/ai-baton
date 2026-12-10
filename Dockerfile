@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.m2 \
 # would on a developer's machine: the CLI (pinned), git, gh, ssh, Node, a JDK and Maven. Extend
 # this image for other toolchains. Runs as a non-root user; /workspaces is the only place it
 # writes (a volume: the accounts' homes and work trees).
-FROM node:22-bookworm-slim AS claude-code
+FROM node:25-bookworm-slim AS claude-code
 ARG MODULE
 ARG CLAUDE_CODE_VERSION
 RUN apt-get update \
