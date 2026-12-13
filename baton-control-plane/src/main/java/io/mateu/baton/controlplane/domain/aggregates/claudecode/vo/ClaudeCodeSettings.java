@@ -37,6 +37,8 @@ import java.util.List;
  * @param notifyEvents        the task events the webhook ({@code notifyUrl}) is told: QUEUED, STARTED,
  *                            PROGRESS, NEEDS_INPUT, PAUSED, RESUMED, DONE, FAILED, CANCELLED,
  *                            INTERRUPTED. Empty: DONE, NEEDS_INPUT, FAILED and CANCELLED, as always.
+ * @param github              the GitHub autopilot: the repositories it looks after, whose acts it
+ *                            follows, and its models; off (no repositories) unless set
  */
 public record ClaudeCodeSettings(List<String> repositories, String model,
                                  ClaudeCodePermissionMode permissionMode,
@@ -45,7 +47,7 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                                  boolean allowServiceCallers, int taskTimeoutMinutes, String notifyEmail,
                                  String notifyUrl, boolean remoteControl, List<String> pluginMarketplaces,
                                  List<String> plugins, List<String> skills, String effort,
-                                 int maxConcurrentTasks, List<String> notifyEvents) {
+                                 int maxConcurrentTasks, List<String> notifyEvents, GitHubAutopilot github) {
 
     public static final int DEFAULT_TIMEOUT_MINUTES = 30;
     public static final int DEFAULT_TASK_TIMEOUT_MINUTES = 240;
@@ -54,6 +56,18 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
     public static final List<String> EFFORTS = List.of("low", "medium", "high", "xhigh", "max");
     public static final List<String> TASK_EVENTS = List.of("QUEUED", "STARTED", "PROGRESS", "NEEDS_INPUT", "PAUSED",
             "RESUMED", "DONE", "FAILED", "CANCELLED", "INTERRUPTED");
+
+    /** Without the GitHub autopilot: off. */
+    public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
+                              List<String> allowedTools, List<String> disallowedTools, Integer maxTurns,
+                              int timeoutMinutes, String appendSystemPrompt, boolean allowServiceCallers,
+                              int taskTimeoutMinutes, String notifyEmail, String notifyUrl, boolean remoteControl,
+                              List<String> pluginMarketplaces, List<String> plugins, List<String> skills,
+                              String effort, int maxConcurrentTasks, List<String> notifyEvents) {
+        this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
+                appendSystemPrompt, allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
+                pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks, notifyEvents, null);
+    }
 
     /** Without notifyEvents: the webhook is told what it always was. */
     public ClaudeCodeSettings(List<String> repositories, String model, ClaudeCodePermissionMode permissionMode,
@@ -64,7 +78,7 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                               String effort, int maxConcurrentTasks) {
         this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
                 appendSystemPrompt, allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
-                pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks, null);
+                pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks, null, null);
     }
 
     /** Without effort and task concurrency: none, and the default. */
@@ -75,7 +89,7 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                               List<String> pluginMarketplaces, List<String> plugins, List<String> skills) {
         this(repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns, timeoutMinutes,
                 appendSystemPrompt, allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
-                pluginMarketplaces, plugins, skills, null, 0, null);
+                pluginMarketplaces, plugins, skills, null, 0, null, null);
     }
 
     /** Without Remote Control, plugins and skills. */
@@ -173,6 +187,7 @@ public record ClaudeCodeSettings(List<String> repositories, String model,
                 throw new IllegalArgumentException("'" + event + "' is not a task event: " + String.join(", ", TASK_EVENTS));
             }
         }
+        github = github == null ? GitHubAutopilot.off() : github;
     }
 
     public static ClaudeCodeSettings defaults() {

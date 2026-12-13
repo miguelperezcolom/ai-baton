@@ -39,7 +39,8 @@ public class ResolveClaudeCodeAccountsUseCase {
                                             String notifyEmail, String notifyUrl, boolean remoteControl,
                                             List<String> pluginMarketplaces, List<String> plugins,
                                             List<String> skills, String effort, int maxConcurrentTasks,
-                                            List<String> notifyEvents) {
+                                            List<String> notifyEvents,
+                                            io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.GitHubAutopilot github) {
         @Override
         public String toString() {
             return "ResolvedClaudeCodeAccount[" + id + ", owner=" + owner + "]";
@@ -111,6 +112,7 @@ public class ResolveClaudeCodeAccountsUseCase {
                 s.skills(),
                 s.effort(),
                 s.maxConcurrentTasks(),
-                s.notifyEvents());
+                s.notifyEvents(),
+                s.github());
     }
 }

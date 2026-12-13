@@ -40,6 +40,7 @@ to keep within a personal subscription's terms.
 | `pluginMarketplaces` | [Plugin](#plugins-and-skills) marketplaces to add: `owner/repo` on GitHub (optionally `#ref`) or a git URL. |
 | `plugins` | Plugins to install, as `name@marketplace`, with the marketplace's own name (`claude plugin marketplace list` shows it; `anthropics/claude-code` is `claude-code-plugins`). One taken off the list is uninstalled. |
 | `skills` | Git repositories of [skills](#plugins-and-skills): every directory in them with a `SKILL.md` becomes a skill. |
+| `github` | The [GitHub autopilot](/guides/github-autopilot/): `repositories` (`owner/repo`) it looks after, `authors` (GitHub logins) whose acts it follows, `triageLabel`, `fixLabel`, `specsPath`, and `triageModel`/`triageEffort` and `fixModel`/`fixEffort`. Off without repositories. |
 
 ## Get the token
 

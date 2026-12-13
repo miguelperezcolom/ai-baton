@@ -46,6 +46,10 @@ if [ ! -f "$SECRETS" ]; then
   } > "$SECRETS"
   echo "Generated $SECRETS"
 fi
+# Added after the first release: generated into an existing secrets file too.
+if ! grep -q '^BATON_GITHUB_AUTOPILOT_SECRET=' "$SECRETS"; then
+  (umask 077; echo "BATON_GITHUB_AUTOPILOT_SECRET=$(openssl rand -hex 32)" >> "$SECRETS")
+fi
 set -a; . "./$SECRETS"; set +a
 
 OIDC_ISSUER="$KEYCLOAK_URL/realms/$REALM"
@@ -88,6 +92,7 @@ $KUBECTL -n "$NS" create secret generic baton \
   --from-literal=BATON_CRYPTO_KEY="$BATON_CRYPTO_KEY" \
   --from-literal=BATON_DB_PASSWORD="$BATON_DB_PASSWORD" \
   --from-literal=BATON_AGENT_EXCHANGE_SECRET="$BATON_AGENT_EXCHANGE_SECRET" \
+  --from-literal=BATON_GITHUB_AUTOPILOT_SECRET="$BATON_GITHUB_AUTOPILOT_SECRET" \
   --from-literal=BATON_SEED_RAG_URL="jdbc:postgresql://postgres:5432/baton?user=baton&password=$BATON_DB_PASSWORD" \
   ${SEED_LLM_API_KEY:+--from-literal=BATON_SEED_LLM_API_KEY="$SEED_LLM_API_KEY"} \
   --dry-run=client -o yaml | $KUBECTL apply -f -

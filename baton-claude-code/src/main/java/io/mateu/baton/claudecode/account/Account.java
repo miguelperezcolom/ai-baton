@@ -14,10 +14,25 @@ public record Account(String id, String name, String owner, List<String> reposit
                       boolean allowServiceCallers, String token, String githubToken,
                       int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
                       boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
-                      List<String> skills, String effort, int maxConcurrentTasks, List<String> notifyEvents) {
+                      List<String> skills, String effort, int maxConcurrentTasks, List<String> notifyEvents,
+                      GitHubAutopilot github) {
 
     /** How many of an account's background tasks run at once when it does not say. */
     public static final int DEFAULT_MAX_CONCURRENT_TASKS = 2;
+
+    /** Without the GitHub autopilot: off. */
+    public Account(String id, String name, String owner, List<String> repositories, String model,
+                   String permissionMode, List<String> allowedTools, List<String> disallowedTools,
+                   Integer maxTurns, int timeoutMinutes, String appendSystemPrompt,
+                   boolean allowServiceCallers, String token, String githubToken,
+                   int taskTimeoutMinutes, String notifyEmail, String notifyUrl,
+                   boolean remoteControl, List<String> pluginMarketplaces, List<String> plugins,
+                   List<String> skills, String effort, int maxConcurrentTasks, List<String> notifyEvents) {
+        this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
+                timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, taskTimeoutMinutes,
+                notifyEmail, notifyUrl, remoteControl, pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks,
+                notifyEvents, null);
+    }
 
     /** Before {@code notifyEvents}: the webhook is told what it always was. */
     public Account(String id, String name, String owner, List<String> repositories, String model,
@@ -30,7 +45,7 @@ public record Account(String id, String name, String owner, List<String> reposit
         this(id, name, owner, repositories, model, permissionMode, allowedTools, disallowedTools, maxTurns,
                 timeoutMinutes, appendSystemPrompt, allowServiceCallers, token, githubToken, taskTimeoutMinutes,
                 notifyEmail, notifyUrl, remoteControl, pluginMarketplaces, plugins, skills, effort, maxConcurrentTasks,
-                null);
+                null, null);
     }
 
     /**
@@ -83,6 +98,7 @@ public record Account(String id, String name, String owner, List<String> reposit
         plugins = plugins == null ? List.of() : List.copyOf(plugins);
         skills = skills == null ? List.of() : List.copyOf(skills);
         notifyEvents = notifyEvents == null ? List.of() : List.copyOf(notifyEvents);
+        github = github == null ? GitHubAutopilot.OFF : github;
         if (timeoutMinutes <= 0) {
             timeoutMinutes = 30;
         }

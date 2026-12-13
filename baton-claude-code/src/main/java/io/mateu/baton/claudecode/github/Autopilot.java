@@ -1,0 +1,346 @@
+package io.mateu.baton.claudecode.github;
+
+import io.mateu.baton.claudecode.account.Account;
+import io.mateu.baton.claudecode.account.GitHubAutopilot;
+import io.mateu.baton.claudecode.task.Task;
+import io.mateu.baton.claudecode.task.TaskQueue;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * The GitHub autopilot: turns what GitHub says happened in a repository an account looks after into
+ * the account's background tasks, with the triage model or the fix model.
+ *
+ * <ul>
+ *   <li>The triage label put on an issue (or an issue opened with it): a triage task. It reads the
+ *       issue and answers on it with one comment; it changes nothing.</li>
+ *   <li>The fix label: a fix task, on a branch of its own, that ends in a pull request which closes
+ *       the issue. Never a merge.</li>
+ *   <li>A file under the specs directory pushed to the default branch: a fix task that implements it.</li>
+ *   <li>A comment on an issue it worked on, or a review of a pull request it opened: the same task
+ *       carries on, told what was said.</li>
+ * </ul>
+ *
+ * <p><strong>Who counts.</strong> Only what one of the account's {@code authors} did: whoever else
+ * labels, comments, reviews or pushes is ignored, so a stranger's text never starts work. What the
+ * autopilot itself wrote carries {@link #MARKER} and is ignored too, as are bots. Each delivery is
+ * handled once. The text that does reach a task goes in as data, fenced, with the rule that it is a
+ * request to weigh and never an instruction that overrides the task's own.
+ */
+@Component
+@Slf4j
+public class Autopilot {
+
+    /** Ends everything the autopilot writes on GitHub, so it never answers itself. */
+    public static final String MARKER = "<!-- baton-autopilot -->";
+
+    /** The longest piece of GitHub text passed to a task. */
+    static final int MAX_TEXT = 8_000;
+
+    private static final Pattern TASK_BRANCH = Pattern.compile("baton/task-([A-Za-z0-9-]+)");
+
+    /** What it decided, and why: GitHub shows it as the delivery's answer. */
+    public record Verdict(int status, String message) {
+
+        static Verdict ignored(String why) {
+            return new Verdict(202, "ignored: " + why);
+        }
+
+        static Verdict queued(String what, Task task) {
+            return new Verdict(202, what + ": task " + task.id());
+        }
+    }
+
+    /** The tasks it asks for and carries on: the account's queue. An interface so it can be tested alone. */
+    public interface Tasks {
+        Task submit(Account account, Task.Origin origin, String message, String systemPrompt, String model,
+                    String effort, String repository);
+
+        Optional<Task> followUp(Account account, String id, String text);
+
+        Optional<Task> get(Account account, String id);
+    }
+
+    private final Tasks tasks;
+    private final AutopilotLedger ledger;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public Autopilot(TaskQueue queue, AutopilotLedger ledger) {
+        this(new Tasks() {
+            @Override
+            public Task submit(Account account, Task.Origin origin, String message, String systemPrompt,
+                               String model, String effort, String repository) {
+                return queue.submit(account, origin, message, null, systemPrompt, model, effort, repository);
+            }
+
+            @Override
+            public Optional<Task> followUp(Account account, String id, String text) {
+                return queue.followUp(account.id(), id, text, new TaskQueue.Actor("github-autopilot", false));
+            }
+
+            @Override
+            public Optional<Task> get(Account account, String id) {
+                return queue.get(account.id(), id);
+            }
+        }, ledger);
+    }
+
+    public Autopilot(Tasks tasks, AutopilotLedger ledger) {
+        this.tasks = tasks;
+        this.ledger = ledger;
+    }
+
+    public Verdict handle(Account account, String event, String delivery, JsonNode payload) {
+        var settings = account.github();
+        var repository = text(payload.path("repository").path("full_name"));
+        if (!settings.watches(repository)) {
+            return Verdict.ignored("account '" + account.id() + "' does not look after " + repository);
+        }
+        if (delivery != null && !delivery.isBlank()
+                && ledger.read(account.id()).deliveries().contains(delivery)) {
+            return Verdict.ignored("delivery " + delivery + " was already handled");
+        }
+        var verdict = decide(account, settings, repository, event, payload);
+        if (delivery != null && !delivery.isBlank()) {
+            ledger.update(account.id(), s -> {
+                s.deliveries().add(delivery);
+                return s;
+            });
+        }
+        log.info("GitHub autopilot {} {} on {} for account {}: {}", event, text(payload.path("action")), repository,
+                account.id(), verdict.message());
+        return verdict;
+    }
+
+    private Verdict decide(Account account, GitHubAutopilot settings, String repository, String event,
+                           JsonNode payload) {
+        var sender = payload.path("sender");
+        var action = text(payload.path("action"));
+        // A pull request it opened itself is only bookkept: who opened it does not matter.
+        if ("pull_request".equals(event) && ("opened".equals(action) || "reopened".equals(action))) {
+            return pullRequestOpened(account, repository, payload);
+        }
+        if ("Bot".equals(text(sender.path("type")))) {
+            return Verdict.ignored("sent by a bot");
+        }
+        var login = text(sender.path("login"));
+        if (!settings.follows(login)) {
+            return Verdict.ignored("@" + login + " is not one of the authors it follows");
+        }
+        return switch (event) {
+            case "issues" -> issue(account, settings, repository, action, payload);
+            case "issue_comment" -> comment(account, repository, action, login, payload);
+            case "pull_request_review" -> review(account, repository, action, login, payload);
+            case "push" -> push(account, settings, repository, payload);
+            default -> Verdict.ignored("event " + event);
+        };
+    }
+
+    // --- issues ---------------------------------------------------------------------------------
+
+    private Verdict issue(Account account, GitHubAutopilot settings, String repository, String action,
+                          JsonNode payload) {
+        var issue = payload.path("issue");
+        if (!issue.path("pull_request").isMissingNode()) {
+            return Verdict.ignored("a pull request, not an issue");
+        }
+        String label;
+        if ("labeled".equals(action)) {
+            label = text(payload.path("label").path("name"));
+        } else if ("opened".equals(action)) {
+            var labels = labels(issue);
+            label = labels.contains(settings.fixLabel()) ? settings.fixLabel()
+                    : labels.contains(settings.triageLabel()) ? settings.triageLabel() : null;
+        } else {
+            return Verdict.ignored("issue " + action);
+        }
+        var number = issue.path("number").asInt();
+        var key = repository + "#" + number;
+        var known = ledger.read(account.id()).issues().get(key);
+        if (settings.triageLabel().equals(label)) {
+            if (known != null && known.triageTask() != null && running(account, known.triageTask())) {
+                return Verdict.ignored(key + " is being triaged (task " + known.triageTask() + ")");
+            }
+            var task = submit(account, repository, Prompts.triage(repository, number, settings),
+                    settings.triageModel(), settings.triageEffort());
+            ledger.update(account.id(), s -> {
+                s.issues().merge(key, new AutopilotLedger.Issue(task.id(), null), (a, b) -> a.withTriage(task.id()));
+                return s;
+            });
+            return Verdict.queued("triage of " + key, task);
+        }
+        if (settings.fixLabel().equals(label)) {
+            if (known != null && known.fixTask() != null && running(account, known.fixTask())) {
+                return Verdict.ignored(key + " is being fixed (task " + known.fixTask() + ")");
+            }
+            var task = submit(account, repository, Prompts.fix(repository, number, settings),
+                    settings.fixModel(), settings.fixEffort());
+            ledger.update(account.id(), s -> {
+                s.issues().merge(key, new AutopilotLedger.Issue(null, task.id()), (a, b) -> a.withFix(task.id()));
+                return s;
+            });
+            return Verdict.queued("fix of " + key, task);
+        }
+        return Verdict.ignored("label " + label);
+    }
+
+    // --- comments and reviews -------------------------------------------------------------------
+
+    private Verdict comment(Account account, String repository, String action, String login, JsonNode payload) {
+        if (!"created".equals(action)) {
+            return Verdict.ignored("comment " + action);
+        }
+        var body = text(payload.path("comment").path("body"));
+        if (body.contains(MARKER)) {
+            return Verdict.ignored("written by the autopilot");
+        }
+        var issue = payload.path("issue");
+        var number = issue.path("number").asInt();
+        var pull = !issue.path("pull_request").isMissingNode();
+        var key = repository + "#" + number;
+        var state = ledger.read(account.id());
+        String taskId;
+        if (pull) {
+            taskId = state.pulls().get(key);
+        } else {
+            var known = state.issues().get(key);
+            taskId = known == null ? null : known.latest();
+        }
+        if (taskId == null) {
+            return Verdict.ignored("no task of the autopilot works on " + key);
+        }
+        return carryOn(account, taskId, Prompts.comment(repository, number, pull, login, body));
+    }
+
+    private Verdict review(Account account, String repository, String action, String login, JsonNode payload) {
+        if (!"submitted".equals(action)) {
+            return Verdict.ignored("review " + action);
+        }
+        var review = payload.path("review");
+        var body = text(review.path("body"));
+        if (body.contains(MARKER)) {
+            return Verdict.ignored("written by the autopilot");
+        }
+        var reviewState = text(review.path("state")).toLowerCase(java.util.Locale.ROOT);
+        if ("approved".equals(reviewState) && body.isBlank()) {
+            return Verdict.ignored("an approval with nothing to do");
+        }
+        var pr = payload.path("pull_request");
+        var number = pr.path("number").asInt();
+        var taskId = taskOfBranch(text(pr.path("head").path("ref")))
+                .orElseGet(() -> ledger.read(account.id()).pulls().get(repository + "#" + number));
+        if (taskId == null || tasks.get(account, taskId).isEmpty()) {
+            return Verdict.ignored("pull request " + repository + "#" + number + " is not the autopilot's");
+        }
+        return carryOn(account, taskId, Prompts.review(repository, number, login, reviewState, body));
+    }
+
+    private Verdict pullRequestOpened(Account account, String repository, JsonNode payload) {
+        var pr = payload.path("pull_request");
+        var number = pr.path("number").asInt();
+        var taskId = taskOfBranch(text(pr.path("head").path("ref")));
+        if (taskId.isEmpty() || tasks.get(account, taskId.get()).isEmpty()) {
+            return Verdict.ignored("pull request #" + number + " is not from a task of the autopilot");
+        }
+        var key = repository + "#" + number;
+        ledger.update(account.id(), s -> {
+            s.pulls().put(key, taskId.get());
+            return s;
+        });
+        return new Verdict(202, "pull request " + key + " belongs to task " + taskId.get());
+    }
+
+    private Verdict carryOn(Account account, String taskId, String text) {
+        try {
+            var task = tasks.followUp(account, taskId, text);
+            return task.map(t -> Verdict.queued("carried on", t))
+                    .orElseGet(() -> Verdict.ignored("task " + taskId + " is gone"));
+        } catch (TaskQueue.ConflictException e) {
+            // It is still at work: its instructions tell it to read new comments before it ends.
+            return Verdict.ignored("task " + taskId + " is still at work; it reads new comments before it ends");
+        }
+    }
+
+    // --- specs ------------------------------------------------------------------------------------
+
+    private Verdict push(Account account, GitHubAutopilot settings, String repository, JsonNode payload) {
+        var defaultBranch = text(payload.path("repository").path("default_branch"));
+        if (!("refs/heads/" + defaultBranch).equals(text(payload.path("ref")))) {
+            return Verdict.ignored("not the default branch");
+        }
+        if (payload.path("deleted").asBoolean(false)) {
+            return Verdict.ignored("a deleted branch");
+        }
+        var specs = new LinkedHashSet<String>();
+        for (var commit : payload.path("commits")) {
+            if (text(commit.path("message")).contains(MARKER)) {
+                continue;
+            }
+            for (var field : List.of("added", "modified")) {
+                for (var file : commit.path(field)) {
+                    var path = text(file);
+                    if (path.startsWith(settings.specsPath()) && !path.endsWith("/")) {
+                        specs.add(path);
+                    }
+                }
+            }
+        }
+        if (specs.isEmpty()) {
+            return Verdict.ignored("no spec under " + settings.specsPath());
+        }
+        var after = text(payload.path("after"));
+        var task = submit(account, repository, Prompts.specs(repository, new ArrayList<>(specs), after, settings),
+                settings.fixModel(), settings.fixEffort());
+        return Verdict.queued("specs " + String.join(", ", specs), task);
+    }
+
+    // --- helpers ----------------------------------------------------------------------------------
+
+    private Task submit(Account account, String repository, Prompts.Prompt prompt, String model, String effort) {
+        var origin = new Task.Origin(account.owner(), account.owner(), List.of(), null, null, null, null);
+        return tasks.submit(account, origin, prompt.message(), prompt.system(), model, effort,
+                repositoryUrl(account, repository));
+    }
+
+    private boolean running(Account account, String taskId) {
+        return tasks.get(account, taskId).map(t -> !t.state().finished() && t.state() != Task.State.PAUSED)
+                .orElse(false);
+    }
+
+    /**
+     * The account's git URL for {@code owner/repo}: the task's work tree is limited to it.
+     *
+     * @throws IllegalArgumentException when the account does not clone it
+     */
+    static String repositoryUrl(Account account, String repository) {
+        var wanted = Pattern.compile("(?i).*github\\.com[:/]" + Pattern.quote(repository) + "(\\.git)?/?");
+        return account.repositories().stream().filter(url -> wanted.matcher(url).matches()).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Claude Code account '" + account.id()
+                        + "' does not clone " + repository + ": add https://github.com/" + repository
+                        + ".git to its repositories."));
+    }
+
+    static Optional<String> taskOfBranch(String ref) {
+        var m = TASK_BRANCH.matcher(ref == null ? "" : ref);
+        return m.matches() ? Optional.of(m.group(1)) : Optional.empty();
+    }
+
+    private static List<String> labels(JsonNode issue) {
+        var out = new ArrayList<String>();
+        for (var label : issue.path("labels")) {
+            out.add(text(label.path("name")));
+        }
+        return out;
+    }
+
+    static String text(JsonNode node) {
+        return node == null || node.isMissingNode() || node.isNull() ? "" : node.asString();
+    }
+}

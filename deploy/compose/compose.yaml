@@ -85,6 +85,8 @@ services:
       BATON_AGENT_URL: http://agent:8095
       # Where the agents that are Claude Code run (the claude-code profile below).
       BATON_CLAUDE_CODE_URL: http://claude-code:8120
+      # The GitHub autopilot's webhook secret (POST /webhooks/github/autopilot/{account}); empty: refused.
+      BATON_GITHUB_AUTOPILOT_SECRET: ${BATON_GITHUB_AUTOPILOT_SECRET:-}
       # First start: a model, Baton's documentation as a RAG source and an assistant using both.
       BATON_SEED_LLM_PROVIDER: ${BATON_SEED_LLM_PROVIDER:-OPENAI_COMPATIBLE}
       BATON_SEED_LLM_MODEL: ${BATON_SEED_LLM_MODEL:-qwen2.5:3b}

@@ -30,6 +30,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Service;
 
+import io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.GitHubAutopilot;
 import java.util.Arrays;
 import java.util.List;
 
@@ -187,6 +188,48 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     @Help("Git repositories of skills, one per line: each directory with a SKILL.md becomes a personal skill.")
     String skills;
 
+    @Section("GitHub autopilot")
+    @Multiline
+    @HiddenInList
+    @Help("GitHub repositories it looks after, one per line, as owner/repo. Point each one's webhook "
+            + "(issues, issue comments, pull requests, reviews, pushes) at /webhooks/github/autopilot/{this account}. "
+            + "Empty: off.")
+    String githubRepositories;
+
+    @Multiline
+    @HiddenInList
+    @Help("GitHub logins whose labels, comments, reviews and pushed specs it acts on, one per line. "
+            + "Anyone else is ignored.")
+    String githubAuthors;
+
+    @HiddenInList
+    @Help("The label that asks for a triage. Default: baton.")
+    String triageLabel;
+
+    @HiddenInList
+    @Help("The label that asks for a fix: a branch and a pull request. Default: baton:implement.")
+    String fixLabel;
+
+    @HiddenInList
+    @Help("Model for triage: cheap and quick. Default: haiku.")
+    String triageModel;
+
+    @HiddenInList
+    @Help("Effort for triage. Default: low.")
+    String triageEffort;
+
+    @HiddenInList
+    @Help("Model for fixes and specs. Default: opus.")
+    String fixModel;
+
+    @HiddenInList
+    @Help("Effort for fixes and specs. Default: high.")
+    String fixEffort;
+
+    @HiddenInList
+    @Help("Files pushed to the default branch under this directory are specs to implement. Default: specs/.")
+    String specsPath;
+
     @Section("Status")
     boolean enabled;
 
@@ -252,6 +295,16 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         pluginMarketplaces = String.join("\n", s.pluginMarketplaces());
         plugins = String.join("\n", s.plugins());
         skills = String.join("\n", s.skills());
+        var g = s.github();
+        githubRepositories = String.join("\n", g.repositories());
+        githubAuthors = String.join("\n", g.authors());
+        triageLabel = g.triageLabel();
+        fixLabel = g.fixLabel();
+        triageModel = g.triageModel();
+        triageEffort = g.triageEffort();
+        fixModel = g.fixModel();
+        fixEffort = g.fixEffort();
+        specsPath = g.specsPath();
         tokenStatus = dto.tokenSet() ? "set" : "missing";
         githubTokenStatus = dto.githubTokenSet() ? "set" : "missing";
         newToken = null;
@@ -280,7 +333,8 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
                 lines(disallowedTools), maxTurns, timeoutMinutes, appendSystemPrompt,
                 allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
                 lines(pluginMarketplaces), lines(plugins), lines(skills), effort, maxConcurrentTasks,
-                lines(notifyEvents));
+                lines(notifyEvents), new GitHubAutopilot(lines(githubRepositories), lines(githubAuthors),
+                triageLabel, fixLabel, specsPath, triageModel, triageEffort, fixModel, fixEffort));
     }
 
     static List<String> lines(String text) {

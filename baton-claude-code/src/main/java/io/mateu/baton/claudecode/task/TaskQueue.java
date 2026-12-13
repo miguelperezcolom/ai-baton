@@ -432,6 +432,29 @@ public class TaskQueue {
         return Optional.of(requeue(record(task, actor, "answered", null), answer.strip()));
     }
 
+    /**
+     * Carries a task on with something new to say, whatever way it ended: the answer to its question,
+     * or an instruction to a paused, interrupted, finished or failed one. It runs again in the same
+     * conversation and work tree. What the GitHub autopilot does with a comment on work it already did.
+     *
+     * @throws ConflictException when it is waiting or running: it has not ended yet
+     */
+    public synchronized Optional<Task> followUp(String accountId, String id, String text, Actor actor) {
+        var found = get(accountId, id);
+        if (found.isEmpty()) {
+            return found;
+        }
+        var task = found.get();
+        if (text == null || text.isBlank()) {
+            throw new IllegalArgumentException("A follow-up needs some text.");
+        }
+        return switch (task.state()) {
+            case QUEUED, RUNNING -> throw new ConflictException("Task " + id + " has not ended yet.");
+            case DONE, FAILED, CANCELLED, PAUSED, INTERRUPTED ->
+                    Optional.of(requeue(record(task, actor, "followed up", null), text.strip()));
+        };
+    }
+
     /** Saves what a live update gave; when the run had just ended (none), what is stored stays. */
     private Task save(Task updated, Task fallback) {
         if (updated != null) {

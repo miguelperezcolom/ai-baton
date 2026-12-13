@@ -103,6 +103,25 @@ class TaskActivityTest {
     }
 
     @Test
+    void a_finished_task_can_be_followed_up_in_the_same_conversation() throws Exception {
+        var queue = queue(FakeClaude.planning(tmp));
+        var task = queue.submit(account, origin, "All done.", null, null);
+        await(() -> queue.get("anas", task.id()).orElse(null), Task.State.DONE);
+
+        queue.followUp("anas", task.id(), "Also add a test.", new TaskQueue.Actor("github-autopilot", false))
+                .orElseThrow();
+        var again = await(() -> {
+            var t = queue.get("anas", task.id()).orElse(null);
+            return t != null && t.runs() == 2 ? t : null;
+        }, Task.State.DONE);
+        assertThat(again.result()).isEqualTo("resume tools Also add a test.");
+        assertThat(again.conversation()).isEqualTo(task.conversation());
+        assertThat(again.history()).extracting(Task.Action::what).containsExactly("followed up");
+        assertThatThrownBy(() -> queue.followUp("anas", task.id(), " ", ana))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void only_a_task_waiting_for_an_answer_can_be_answered() throws Exception {
         var queue = queue(FakeClaude.planning(tmp));
         var task = queue.submit(account, origin, "All done.", null, null);
