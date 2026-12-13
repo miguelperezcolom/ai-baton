@@ -219,11 +219,25 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
     String triageEffort;
 
     @HiddenInList
-    @Help("Model for fixes and specs. Default: opus.")
+    @Help("Model for the plan made before implementing an issue or a spec: strong. Default: opus. "
+            + "'none' skips planning.")
+    String planModel;
+
+    @HiddenInList
+    @Help("Effort for the plan. Default: high.")
+    String planEffort;
+
+    @HiddenInList
+    @Help("Wait for an author's approval of the plan (a comment: ok, approve, lgtm…) before implementing. "
+            + "Any other comment on the plan has it revised.")
+    boolean approvePlan;
+
+    @HiddenInList
+    @Help("Model for implementing issues and specs: a branch and a pull request. Default: sonnet.")
     String fixModel;
 
     @HiddenInList
-    @Help("Effort for fixes and specs. Default: high.")
+    @Help("Effort for the implementation. Default: medium.")
     String fixEffort;
 
     @HiddenInList
@@ -304,6 +318,9 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
         triageEffort = g.triageEffort();
         fixModel = g.fixModel();
         fixEffort = g.fixEffort();
+        planModel = g.planModel();
+        planEffort = g.planEffort();
+        approvePlan = g.approvePlan();
         specsPath = g.specsPath();
         tokenStatus = dto.tokenSet() ? "set" : "missing";
         githubTokenStatus = dto.githubTokenSet() ? "set" : "missing";
@@ -334,7 +351,8 @@ public class ClaudeCodeAccountViewModel implements CatalogueEditor<ClaudeCodeAcc
                 allowServiceCallers, taskTimeoutMinutes, notifyEmail, notifyUrl, remoteControl,
                 lines(pluginMarketplaces), lines(plugins), lines(skills), effort, maxConcurrentTasks,
                 lines(notifyEvents), new GitHubAutopilot(lines(githubRepositories), lines(githubAuthors),
-                triageLabel, fixLabel, specsPath, triageModel, triageEffort, fixModel, fixEffort));
+                triageLabel, fixLabel, specsPath, triageModel, triageEffort, fixModel, fixEffort, planModel, planEffort,
+                approvePlan));
     }
 
     static List<String> lines(String text) {

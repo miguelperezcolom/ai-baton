@@ -12,10 +12,19 @@ import java.util.Locale;
  */
 public record GitHubAutopilot(List<String> repositories, List<String> authors, String triageLabel,
                               String fixLabel, String specsPath, String triageModel, String triageEffort,
-                              String fixModel, String fixEffort) {
+                              String fixModel, String fixEffort, String planModel, String planEffort,
+                              boolean approvePlan) {
 
     public static final GitHubAutopilot OFF = new GitHubAutopilot(List.of(), List.of(), null, null, null, null,
             null, null, null);
+
+    /** Before planning: planned with the defaults, without waiting for approval. */
+    public GitHubAutopilot(List<String> repositories, List<String> authors, String triageLabel, String fixLabel,
+                           String specsPath, String triageModel, String triageEffort, String fixModel,
+                           String fixEffort) {
+        this(repositories, authors, triageLabel, fixLabel, specsPath, triageModel, triageEffort, fixModel, fixEffort,
+                null, null, false);
+    }
 
     public GitHubAutopilot {
         repositories = repositories == null ? List.of() : List.copyOf(repositories);
@@ -26,8 +35,15 @@ public record GitHubAutopilot(List<String> repositories, List<String> authors, S
         specsPath = or(specsPath, "specs/");
         triageModel = or(triageModel, "haiku");
         triageEffort = or(triageEffort, "low");
-        fixModel = or(fixModel, "opus");
-        fixEffort = or(fixEffort, "high");
+        fixModel = or(fixModel, "sonnet");
+        fixEffort = or(fixEffort, "medium");
+        planModel = or(planModel, "opus");
+        planEffort = or(planEffort, "high");
+    }
+
+    /** Whether an implementation is planned first ({@code planModel} is not {@code none}). */
+    public boolean plans() {
+        return !"none".equalsIgnoreCase(planModel);
     }
 
     /** Whether it looks after any repository. */

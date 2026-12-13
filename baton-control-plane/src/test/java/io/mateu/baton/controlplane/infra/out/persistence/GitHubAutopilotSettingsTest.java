@@ -26,8 +26,14 @@ class GitHubAutopilotSettingsTest {
         assertThat(g.specsPath()).isEqualTo("specs/");
         assertThat(g.triageModel()).isEqualTo("haiku");
         assertThat(g.triageEffort()).isEqualTo("low");
-        assertThat(g.fixModel()).isEqualTo("opus");
-        assertThat(g.fixEffort()).isEqualTo("high");
+        assertThat(g.fixModel()).isEqualTo("sonnet");
+        assertThat(g.fixEffort()).isEqualTo("medium");
+        assertThat(g.planModel()).isEqualTo("opus");
+        assertThat(g.planEffort()).isEqualTo("high");
+        assertThat(g.plans()).isTrue();
+        assertThat(g.approvePlan()).isFalse();
+        assertThat(new GitHubAutopilot(List.of(), List.of(), null, null, null, null, null, null, null, "none", null,
+                true).plans()).isFalse();
         assertThat(GitHubAutopilot.off().on()).isFalse();
     }
 
@@ -54,7 +60,7 @@ class GitHubAutopilotSettingsTest {
                 ClaudeCodePermissionMode.ACCEPT_EDITS, List.of(), List.of(), null, 30, null, false, 60, null, null,
                 false, List.of(), List.of(), List.of(), null, 0, List.of(),
                 new GitHubAutopilot(List.of("ana/hello"), List.of("ana"), null, null, null, "sonnet", null, "fable",
-                        "max"));
+                        "max", "opus", "xhigh", true));
         var json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(s);
         assertThat(ClaudeCodeAccountDBRepository.readSettings(json, "x")).isEqualTo(s);
         assertThat(ClaudeCodeAccountDBRepository.readSettings("{\"timeoutMinutes\":30}", "x").github().on())

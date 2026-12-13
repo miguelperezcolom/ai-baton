@@ -30,19 +30,28 @@ public class AutopilotLedger {
     static final int DELIVERIES = 500;
 
     /** The tasks of one issue ({@code owner/repo#n}); null for none yet. */
-    public record Issue(String triageTask, String fixTask) {
+    public record Issue(String triageTask, String fixTask, String planTask) {
+
+        public Issue(String triageTask, String fixTask) {
+            this(triageTask, fixTask, null);
+        }
 
         Issue withTriage(String id) {
-            return new Issue(id, fixTask);
+            return new Issue(id, fixTask, planTask);
         }
 
         Issue withFix(String id) {
-            return new Issue(triageTask, id);
+            return new Issue(triageTask, id, planTask);
         }
 
-        /** The task a new comment goes on: the fix once there is one, else the triage. */
+        /** A new plan: the implementation that follows it is a new one too. */
+        Issue withPlan(String id) {
+            return new Issue(triageTask, null, id);
+        }
+
+        /** The task a new comment goes on: the implementation once there is one, else the plan, else the triage. */
         String latest() {
-            return fixTask != null ? fixTask : triageTask;
+            return fixTask != null ? fixTask : planTask != null ? planTask : triageTask;
         }
     }
 
