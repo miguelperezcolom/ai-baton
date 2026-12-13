@@ -1,0 +1,3 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE DATABASE keycloak OWNER baton;
+CREATE DATABASE baton_workflow OWNER baton;

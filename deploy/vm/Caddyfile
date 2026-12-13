@@ -1,0 +1,32 @@
+{
+	admin off
+}
+
+{$BATON_HOST} {
+	encode zstd gzip
+	# Keycloak's sign-in pages and token endpoints; never its admin console (SSH tunnel only).
+	handle /auth/admin* {
+		respond 404
+	}
+	handle /auth/* {
+		reverse_proxy keycloak:8180
+	}
+	# The chat: streamed, never buffered.
+	handle /ai/* {
+		reverse_proxy agent:8095 {
+			flush_interval -1
+		}
+	}
+	# Service to service only.
+	handle /a2a/* {
+		respond 404
+	}
+	handle /internal/* {
+		respond 404
+	}
+	handle {
+		reverse_proxy control-plane:8110 {
+			flush_interval -1
+		}
+	}
+}

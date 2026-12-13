@@ -1,0 +1,135 @@
+# Baton on one server, on its own: its identity provider included, so it keeps working (and you can
+# still sign in) whatever happens to any cluster it looks after. setup.sh fills .env, the realm and
+# the Caddyfile's host; Caddy gets the certificate from Let's Encrypt.
+#
+# What runs: PostgreSQL, Keycloak (under /auth), the control plane, the agent runtime (the console's
+# chat) and baton-claude-code. Not here: Ollama and the documentation's RAG source (seeding is off),
+# api-mcp and EventConductor; add them from deploy/compose when you need them.
+
+x-baton-common: &baton-common
+  BATON_SERVICE_TOKEN: ${BATON_SERVICE_TOKEN:?run setup.sh}
+  BATON_OIDC_ISSUER: https://${BATON_HOST}/auth/realms/baton
+  BATON_OIDC_JWKS_URI: http://keycloak:8180/auth/realms/baton/protocol/openid-connect/certs
+
+x-restart: &restart
+  restart: unless-stopped
+  logging: {driver: local, options: {max-size: 20m, max-file: "5"}}
+
+services:
+  postgres:
+    <<: *restart
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: baton
+      POSTGRES_USER: baton
+      POSTGRES_PASSWORD: ${BATON_DB_PASSWORD:?run setup.sh}
+    volumes:
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U baton -d baton"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  keycloak:
+    <<: *restart
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start", "--import-realm", "--http-port=8180"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run setup.sh}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: baton
+      KC_DB_PASSWORD: ${BATON_DB_PASSWORD}
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_PROXY_HEADERS: xforwarded
+      # Tokens say this issuer whichever way the request came in (the browser through Caddy, the
+      # services straight to keycloak:8180).
+      KC_HOSTNAME: https://${BATON_HOST}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./realm-baton.json:/opt/keycloak/data/import/realm-baton.json:ro
+    # Its admin console only through an SSH tunnel: ssh -L 8180:127.0.0.1:8180 root@<server>,
+    # then http://localhost:8180/auth/admin/. The proxy never serves /auth/admin.
+    ports: ["127.0.0.1:8180:8180"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /auth/health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  control-plane:
+    <<: *restart
+    image: ghcr.io/miguelperezcolom/baton-control-plane:${BATON_VERSION:-main}
+    depends_on:
+      postgres: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+    environment:
+      <<: *baton-common
+      BATON_DB_URL: jdbc:postgresql://postgres:5432/baton
+      BATON_DB_PASSWORD: ${BATON_DB_PASSWORD}
+      BATON_CRYPTO_KEY: ${BATON_CRYPTO_KEY:?run setup.sh}
+      BATON_AGENT_URL: http://agent:8095
+      BATON_CLAUDE_CODE_URL: http://claude-code:8120
+      BATON_GITHUB_AUTOPILOT_SECRET: ${BATON_GITHUB_AUTOPILOT_SECRET:?run setup.sh}
+      BATON_SEED_ENABLED: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8110/actuator/health/readiness | grep -q UP"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+
+  agent:
+    <<: *restart
+    image: ghcr.io/miguelperezcolom/baton-agent:${BATON_VERSION:-main}
+    depends_on:
+      control-plane: {condition: service_started}
+    environment:
+      <<: *baton-common
+      BATON_CONTROL_PLANE_URL: http://control-plane:8110
+      BATON_AGENT_URL: http://agent:8095
+      BATON_CLAUDE_CODE_URL: http://claude-code:8120
+      BATON_AGENT_DB_URL: jdbc:postgresql://postgres:5432/baton
+      BATON_AGENT_DB_SCHEMA: baton_agent
+      BATON_AGENT_DB_USERNAME: baton
+      BATON_AGENT_DB_PASSWORD: ${BATON_DB_PASSWORD}
+      BATON_TOKEN_EXCHANGE_TOKEN_URL: http://keycloak:8180/auth/realms/baton/protocol/openid-connect/token
+      BATON_TOKEN_EXCHANGE_CLIENT_ID: baton-agent
+      BATON_TOKEN_EXCHANGE_CLIENT_SECRET: ${BATON_AGENT_EXCHANGE_SECRET:?run setup.sh}
+
+  # Claude Code with each owner's own subscription. Never published: the control plane and the agent
+  # runtime call it on this network.
+  claude-code:
+    <<: *restart
+    image: ghcr.io/miguelperezcolom/baton-claude-code:${BATON_VERSION:-main}
+    depends_on:
+      control-plane: {condition: service_started}
+    environment:
+      <<: *baton-common
+      BATON_CONTROL_PLANE_URL: http://control-plane:8110
+    volumes:
+      - workspaces:/workspaces
+
+  proxy:
+    <<: *restart
+    image: caddy:2.10-alpine
+    depends_on: [control-plane, keycloak]
+    environment:
+      BATON_HOST: ${BATON_HOST}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  postgres:
+  workspaces:
+  caddy-data:
+  caddy-config:
