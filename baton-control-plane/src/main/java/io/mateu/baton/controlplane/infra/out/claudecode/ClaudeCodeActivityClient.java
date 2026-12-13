@@ -32,7 +32,19 @@ public class ClaudeCodeActivityClient {
                            List<String> lastTools, String result, Integer ahead, Integer done, Integer total,
                            String step, boolean needsInput, String question, int runs, Double costUsd,
                            List<Action> history, String model, String effort, String branch, String repository,
-                           List<String> steps) {
+                           List<String> steps, String link, String source) {
+
+        /** Before tasks said where they came from. */
+        public TaskView(String id, String account, String owner, String state, String title, String created,
+                        String started, String ended, long seconds, String progress, int toolsUsed,
+                        List<String> lastTools, String result, Integer ahead, Integer done, Integer total,
+                        String step, boolean needsInput, String question, int runs, Double costUsd,
+                        List<Action> history, String model, String effort, String branch, String repository,
+                        List<String> steps) {
+            this(id, account, owner, state, title, created, started, ended, seconds, progress, toolsUsed, lastTools,
+                    result, ahead, done, total, step, needsInput, question, runs, costUsd, history, model, effort,
+                    branch, repository, steps, null, null);
+        }
 
         /** With the account's model and effort, in its work tree. */
         public TaskView(String id, String account, String owner, String state, String title, String created,
@@ -42,8 +54,16 @@ public class ClaudeCodeActivityClient {
                         List<Action> history) {
             this(id, account, owner, state, title, created, started, ended, seconds, progress, toolsUsed, lastTools,
                     result, ahead, done, total, step, needsInput, question, runs, costUsd, history, null, null, null,
-                    null, null);
+                    null, null, null, null);
         }
+    }
+
+    /**
+     * One entry of a task's transcript: what it was told ({@code PROMPT}), wrote ({@code TEXT}), did
+     * ({@code TOOL}, {@code TOOL_RESULT}) and how a run ended ({@code RESULT}, {@code FAILURE}).
+     * baton-claude-code has already taken secrets out.
+     */
+    public record Entry(String at, int run, String kind, String tool, String text, boolean error) {
     }
 
     /** A removed task, and what of its work was kept. */
@@ -163,6 +183,18 @@ public class ClaudeCodeActivityClient {
         return read(call("GET", path(account, id), null, bearer), TaskView.class);
     }
 
+    /** The task's last {@code limit} transcript entries, oldest first. */
+    public List<Entry> transcript(String account, String id, int limit, String bearer) {
+        try {
+            return List.of(JSON.readValue(call("GET", path(account, id) + "/transcript?limit=" + limit, null, bearer),
+                    Entry[].class));
+        } catch (RefusedException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RefusedException("baton-claude-code answered something that is not a transcript.");
+        }
+    }
+
     public TaskView pause(String account, String id, String bearer) {
         return read(call("POST", path(account, id) + "/pause", Map.of(), bearer), TaskView.class);
     }
@@ -212,14 +244,14 @@ public class ClaudeCodeActivityClient {
 
     static String path(String account, String id) {
         if (account == null || id == null || !account.matches("[A-Za-z0-9._-]+") || !id.matches("[A-Za-z0-9-]+")) {
-            throw new RefusedException("Choose a task first.");
+            throw new RefusedException("Choose a task first.", 400);
         }
         return "/accounts/" + URLEncoder.encode(account, StandardCharsets.UTF_8) + "/tasks/" + id;
     }
 
     private String call(String method, String path, Object body, String bearer) {
         if (bearer == null || bearer.isBlank()) {
-            throw new RefusedException("Sign in again: the console has no token to show your activity with.");
+            throw new RefusedException("Sign in again: the console has no token to show your activity with.", 401);
         }
         try {
             var builder = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(Duration.ofSeconds(20))
@@ -232,7 +264,7 @@ public class ClaudeCodeActivityClient {
             }
             var response = exchange.send(builder.build());
             if (response.statusCode() / 100 != 2) {
-                throw new RefusedException(problem(response.statusCode(), response.body()));
+                throw new RefusedException(problem(response.statusCode(), response.body()), response.statusCode());
             }
             return response.body();
         } catch (RefusedException e) {

@@ -9,7 +9,8 @@ import java.util.List;
 /**
  * Reads one line of {@code claude -p --output-format stream-json --verbose}: a JSON object whose
  * {@code type} is {@code system} (the session's {@code init}), {@code assistant} (a message with
- * text and tool calls), {@code user} (tool results, which are not passed on) or {@code result}
+ * text and tool calls), {@code user} (tool results, read for a task's transcript and never streamed) or
+ * {@code result}
  * (the end of the turn).
  *
  * <p>Lenient on purpose: a line that is not JSON, or a type this does not know, is no event, so a
@@ -19,6 +20,7 @@ public final class StreamJsonEvents {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final int SUMMARY_MAX = 160;
+    static final int TOOL_RESULT_MAX = 2000;
 
     private StreamJsonEvents() {
     }
@@ -38,6 +40,7 @@ public final class StreamJsonEvents {
                     ? List.of(new TurnEvent.Started(text(node, "session_id"), text(node, "model")))
                     : List.of();
             case "assistant" -> assistant(node.path("message").path("content"));
+            case "user" -> toolResults(node.path("message").path("content"));
             case "result" -> List.of(result(node));
             default -> List.of();
         };
@@ -64,6 +67,34 @@ public final class StreamJsonEvents {
                 default -> {
                 }
             }
+        }
+        return events;
+    }
+
+    /** What the tools gave back, cut to {@link #TOOL_RESULT_MAX} characters each. */
+    private static List<TurnEvent> toolResults(JsonNode content) {
+        var events = new ArrayList<TurnEvent>();
+        for (var part : content) {
+            if (!"tool_result".equals(text(part, "type"))) {
+                continue;
+            }
+            var said = new StringBuilder();
+            var value = part.path("content");
+            if (value.isString()) {
+                said.append(value.asString());
+            } else {
+                for (var piece : value) {
+                    if ("text".equals(text(piece, "type"))) {
+                        said.append(said.isEmpty() ? "" : "\n").append(text(piece, "text"));
+                    } else if (!text(piece, "type").isEmpty()) {
+                        said.append(said.isEmpty() ? "" : "\n").append("[").append(text(piece, "type")).append("]");
+                    }
+                }
+            }
+            var all = said.toString();
+            var cut = all.length() > TOOL_RESULT_MAX ? all.substring(0, TOOL_RESULT_MAX) + "… (" + (all.length()
+                    - TOOL_RESULT_MAX) + " more characters)" : all;
+            events.add(new TurnEvent.ToolResult(cut, part.path("is_error").asBoolean(false)));
         }
         return events;
     }

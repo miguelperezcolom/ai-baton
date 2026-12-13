@@ -73,12 +73,36 @@ task ends.
 Write the answer and press **Answer** (or `/answer <id> <answer>`): the task runs again in the same
 conversation, told your answer.
 
+## Conversation
+
+Every task keeps a transcript of what it was told, what it wrote and what it did, run after run:
+
+- **told**: what each run started with: the task's message, your answer, or the resume instruction;
+- **said**: what Claude Code wrote along the way;
+- **used** / **tool result**: each tool it called, and what the tool gave back (cut to 2000
+  characters, and to 600 on the page);
+- **answered** / **failed**: how each run ended.
+
+The **Conversation** section shows the chosen task's last 300 entries, newest first. A task that
+came from somewhere (an issue or a pushed spec, for the [GitHub autopilot](/guides/github-autopilot/))
+links to it in its details: **From issue owner/repo#7**.
+
+Secrets are taken out before anything is written: the account's Claude Code and GitHub tokens, and
+anything that looks like a credential (Anthropic keys, GitHub tokens, AWS access key ids, Slack
+tokens, bearer tokens, private key blocks) becomes `[redacted]`. The transcript sits next to the task,
+`{workspaces}/{account}/tasks/{id}.transcript.jsonl`, one JSON line per entry, only ever appended to.
+It goes when the task is removed, and on its own after
+`BATON_CLAUDE_CODE_TRANSCRIPT_RETENTION_DAYS` (90) days without a new entry. Whoever may see the task
+may read it: `GET /accounts/{account}/tasks/{id}/transcript` on `baton-claude-code`, or
+`GET /api/activity/tasks/{account}/{id}/transcript` on the control plane. Tasks from before this
+have no transcript.
+
 ## Remove
 
 **Remove** (or `/remove <id>`) deletes a task that has ended (done, failed, cancelled or
 interrupted), and its work tree; cancel a running or paused one first. What it left uncommitted is
 committed to its branch, and the branch is kept while it holds commits found on no other branch:
-the message says which. It is the owner's alone.
+the message says which. Its transcript goes with it. It is the owner's alone.
 
 ## Live activity
 

@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Instant;
@@ -110,7 +111,7 @@ public class TaskController {
                            int toolsUsed, List<String> lastTools, String result, Integer ahead, Integer done,
                            Integer total, String step, boolean needsInput, String question, int runs,
                            Double costUsd, List<Task.Action> history, String model, String effort, String branch,
-                           String repository, List<String> steps) {
+                           String repository, List<String> steps, String link, String source) {
 
         public static TaskView of(Task t, boolean withResult, Integer ahead) {
             var tools = t.tools();
@@ -119,9 +120,13 @@ public class TaskController {
                     tools.subList(Math.max(0, tools.size() - 10), tools.size()),
                     withResult ? t.result() : null, ahead, t.done(), t.total(), t.step(), t.needsInput(),
                     t.question(), t.runs(), t.totalCostUsd(), withResult ? t.history() : null, t.model(),
-                    t.effort(), t.branch(), t.repository(), t.steps());
+                    t.effort(), t.branch(), t.repository(), t.steps(),
+                    t.origin() == null ? null : t.origin().link(), t.origin() == null ? null : t.origin().source());
         }
     }
+
+    /** The most entries of a transcript one call returns. */
+    static final int TRANSCRIPT_MAX = 2000;
 
     @PostMapping
     public ResponseEntity<?> submit(@PathVariable("accountId") String accountId,
@@ -168,6 +173,25 @@ public class TaskController {
         return queue.get(accountId, taskId)
                 .<ResponseEntity<?>>map(t -> ResponseEntity.ok(TaskView.of(t, true, null)))
                 .orElseGet(() -> notFound(taskId));
+    }
+
+    /**
+     * What the task said and did, its last {@code limit} entries (300 unless asked, at most
+     * {@value #TRANSCRIPT_MAX}), oldest first: seen by whoever may see the task.
+     */
+    @GetMapping("/{taskId}/transcript")
+    public ResponseEntity<?> transcript(@PathVariable("accountId") String accountId,
+                                        @PathVariable("taskId") String taskId,
+                                        @RequestParam(value = "limit", defaultValue = "300") int limit,
+                                        @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        var allowed = turns.authorize(accountId, authorization, true);
+        if (allowed.problem() != null) {
+            return allowed.problem();
+        }
+        if (queue.get(accountId, taskId).isEmpty()) {
+            return notFound(taskId);
+        }
+        return ResponseEntity.ok(queue.transcript(accountId, taskId, Math.max(1, Math.min(limit, TRANSCRIPT_MAX))));
     }
 
     @PostMapping("/{taskId}/cancel")

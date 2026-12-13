@@ -198,6 +198,54 @@ class ActivityPageTest {
         assertThat(sent).containsOnlyOnce("/activity");
     }
 
+    @Test
+    void the_conversation_shows_what_it_was_told_said_and_did_newest_first_escaped() {
+        var html = ActivityPage.conversationHtml(List.of(
+                new ClaudeCodeActivityClient.Entry("2026-12-13T10:00:00.123Z", 1, "PROMPT", null, "Fix <b>it</b>", false),
+                new ClaudeCodeActivityClient.Entry("2026-12-13T10:00:01Z", 1, "TOOL", "Bash", "Running mvn test", false),
+                new ClaudeCodeActivityClient.Entry("2026-12-13T10:00:02Z", 1, "TOOL_RESULT", null,
+                        "y".repeat(ActivityPage.TOOL_RESULT_SHOWN + 50), true),
+                new ClaudeCodeActivityClient.Entry("2026-12-13T10:00:03Z", 1, "RESULT", null, "Done.", false)));
+        assertThat(html).contains("2026-12-13 10:00:00 · run 1 · <b>told</b>").contains("Fix &lt;b&gt;it&lt;/b&gt;")
+                .contains("<b>used</b> Bash").contains("<code>Running mvn test</code>").contains("<b>tool failed</b>")
+                .contains("<b>answered</b>").doesNotContain("y".repeat(ActivityPage.TOOL_RESULT_SHOWN + 1))
+                .contains("the last 4 entries");
+        assertThat(html.indexOf("Done.")).isLessThan(html.indexOf("Fix &lt;b&gt;"));
+        assertThat(ActivityPage.conversationHtml(List.of())).contains("Nothing recorded yet");
+    }
+
+    @Test
+    void the_details_link_to_where_the_task_came_from_but_only_over_https() {
+        var base = task("x", "DONE", null, null, false, "t");
+        var from = new TaskView(base.id(), base.account(), base.owner(), base.state(), base.title(), null, null, null, 1,
+                null, 0, List.of(), null, null, null, null, null, false, null, 1, null, List.of(), null, null, null,
+                null, null, "https://github.com/ana/hello/issues/7", "issue ana/hello#7");
+        assertThat(ActivityPage.detailsHtml(from)).contains("From <a href=\"https://github.com/ana/hello/issues/7\"")
+                .contains(">issue ana/hello#7</a>");
+        var sneaky = new TaskView(base.id(), base.account(), base.owner(), base.state(), base.title(), null, null, null,
+                1, null, 0, List.of(), null, null, null, null, null, false, null, 1, null, List.of(), null, null, null,
+                null, null, "javascript:alert(1)", "x");
+        assertThat(ActivityPage.detailsHtml(sneaky)).doesNotContain("javascript:").doesNotContain("From <a");
+    }
+
+    @Test
+    void the_client_reads_a_transcript_with_the_persons_token() {
+        var sent = new ArrayList<HttpRequest>();
+        var client = new ClaudeCodeActivityClient("http://cc:8120", request -> {
+            sent.add(request);
+            return response(200, "[{\"at\":\"2026-12-13T10:00:00Z\",\"run\":2,\"kind\":\"TEXT\",\"text\":\"hi\","
+                    + "\"error\":false,\"more\":1}]");
+        });
+        var entries = client.transcript("anas", "t1", 300, "Bearer ana-token");
+        assertThat(entries).singleElement().satisfies(e -> {
+            assertThat(e.run()).isEqualTo(2);
+            assertThat(e.kind()).isEqualTo("TEXT");
+            assertThat(e.text()).isEqualTo("hi");
+        });
+        assertThat(sent.getFirst().uri()).isEqualTo(URI.create("http://cc:8120/accounts/anas/tasks/t1/transcript?limit=300"));
+        assertThat(sent.getFirst().headers().firstValue("Authorization")).contains("Bearer ana-token");
+    }
+
     static HttpResponse<String> response(int status, String body) {
         return new HttpResponse<>() {
             public int statusCode() { return status; }
