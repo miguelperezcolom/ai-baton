@@ -21,20 +21,39 @@ import java.util.Locale;
  *                       implement; default {@code specs/}
  * @param triageModel    {@code --model} for a triage; default {@code haiku}
  * @param triageEffort   {@code --effort} for a triage; default {@code low}
- * @param fixModel       {@code --model} for a fix; default {@code opus}
- * @param fixEffort      {@code --effort} for a fix; default {@code high}
+ * @param fixModel       {@code --model} for the implementation (a fix, a spec); default {@code sonnet}
+ * @param fixEffort      {@code --effort} for the implementation; default {@code medium}
+ * @param planModel      {@code --model} for the plan made before an implementation; default
+ *                       {@code opus}; {@code none} skips planning: the implementation starts at once
+ * @param planEffort     {@code --effort} for the plan; default {@code high}
+ * @param approvePlan    whether an implementation waits for an author to approve its plan with a
+ *                       comment ({@code ok}, {@code approve}, {@code lgtm}…); any other comment on the
+ *                       plan has it revised. Off: it starts as soon as the plan is ready.
  */
 public record GitHubAutopilot(List<String> repositories, List<String> authors, String triageLabel,
                               String fixLabel, String specsPath, String triageModel, String triageEffort,
-                              String fixModel, String fixEffort) {
+                              String fixModel, String fixEffort, String planModel, String planEffort,
+                              boolean approvePlan) {
 
     public static final String DEFAULT_TRIAGE_LABEL = "baton";
     public static final String DEFAULT_FIX_LABEL = "baton:implement";
     public static final String DEFAULT_SPECS_PATH = "specs/";
     public static final String DEFAULT_TRIAGE_MODEL = "haiku";
     public static final String DEFAULT_TRIAGE_EFFORT = "low";
-    public static final String DEFAULT_FIX_MODEL = "opus";
-    public static final String DEFAULT_FIX_EFFORT = "high";
+    public static final String DEFAULT_FIX_MODEL = "sonnet";
+    public static final String DEFAULT_FIX_EFFORT = "medium";
+    public static final String DEFAULT_PLAN_MODEL = "opus";
+    public static final String DEFAULT_PLAN_EFFORT = "high";
+    /** The plan model that skips planning. */
+    public static final String NO_PLAN = "none";
+
+    /** Before planning: a plan with the defaults, not waiting for approval. */
+    public GitHubAutopilot(List<String> repositories, List<String> authors, String triageLabel, String fixLabel,
+                           String specsPath, String triageModel, String triageEffort, String fixModel,
+                           String fixEffort) {
+        this(repositories, authors, triageLabel, fixLabel, specsPath, triageModel, triageEffort, fixModel, fixEffort,
+                null, null, false);
+    }
 
     public GitHubAutopilot {
         repositories = clean(repositories, false);
@@ -69,10 +88,17 @@ public record GitHubAutopilot(List<String> repositories, List<String> authors, S
         fixModel = or(fixModel, DEFAULT_FIX_MODEL);
         triageEffort = effort(or(triageEffort, DEFAULT_TRIAGE_EFFORT));
         fixEffort = effort(or(fixEffort, DEFAULT_FIX_EFFORT));
+        planModel = or(planModel, DEFAULT_PLAN_MODEL);
+        planEffort = effort(or(planEffort, DEFAULT_PLAN_EFFORT));
     }
 
     public static GitHubAutopilot off() {
-        return new GitHubAutopilot(List.of(), List.of(), null, null, null, null, null, null, null);
+        return new GitHubAutopilot(List.of(), List.of(), null, null, null, null, null, null, null, null, null, false);
+    }
+
+    /** Whether an implementation is planned first. */
+    public boolean plans() {
+        return !NO_PLAN.equalsIgnoreCase(planModel);
     }
 
     public boolean on() {

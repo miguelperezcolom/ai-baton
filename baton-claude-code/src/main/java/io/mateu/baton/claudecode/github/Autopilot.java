@@ -21,9 +21,13 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>The triage label put on an issue (or an issue opened with it): a triage task. It reads the
  *       issue and answers on it with one comment; it changes nothing.</li>
- *   <li>The fix label: a fix task, on a branch of its own, that ends in a pull request which closes
- *       the issue. Never a merge.</li>
- *   <li>A file under the specs directory pushed to the default branch: a fix task that implements it.</li>
+ *   <li>The fix label: a plan task (the plan model) that posts its plan on the issue and changes
+ *       nothing; then, once the plan is ready (or, with {@code approvePlan}, once an author approves
+ *       it with a comment), an implementation task (the fix model), on a branch of its own, that ends
+ *       in a pull request which closes the issue. Never a merge. With the plan model {@code none},
+ *       the implementation starts at once.</li>
+ *   <li>A file under the specs directory pushed to the default branch: an issue opened for it, then
+ *       the same plan and implementation.</li>
  *   <li>A comment on an issue it worked on, or a review of a pull request it opened: the same task
  *       carries on, told what was said.</li>
  * </ul>
@@ -68,11 +72,19 @@ public class Autopilot {
         Optional<Task> get(Account account, String id);
     }
 
+    /** What a plan's final answer starts with when it could not plan and asked on the issue instead. */
+    static final String NEEDS_CLARIFICATION = "NEEDS CLARIFICATION";
+
+    /** A comment that approves a plan: the whole comment, any case, trailing punctuation ignored. */
+    static final java.util.Set<String> APPROVALS = java.util.Set.of("ok", "okay", "approve", "approved",
+            "/approve", "lgtm", "go", "go ahead", "adelante", "dale", "si", "sí", "vale", "👍");
+
     private final Tasks tasks;
     private final AutopilotLedger ledger;
+    private final GitHubClient github;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public Autopilot(TaskQueue queue, AutopilotLedger ledger) {
+    public Autopilot(TaskQueue queue, AutopilotLedger ledger, GitHubClient github) {
         this(new Tasks() {
             @Override
             public Task submit(Account account, Task.Origin origin, String message, String systemPrompt,
@@ -89,12 +101,13 @@ public class Autopilot {
             public Optional<Task> get(Account account, String id) {
                 return queue.get(account.id(), id);
             }
-        }, ledger);
+        }, ledger, github);
     }
 
-    public Autopilot(Tasks tasks, AutopilotLedger ledger) {
+    public Autopilot(Tasks tasks, AutopilotLedger ledger, GitHubClient github) {
         this.tasks = tasks;
         this.ledger = ledger;
+        this.github = github;
     }
 
     public Verdict handle(Account account, String event, String delivery, JsonNode payload) {
@@ -180,15 +193,79 @@ public class Autopilot {
             if (known != null && known.fixTask() != null && running(account, known.fixTask())) {
                 return Verdict.ignored(key + " is being fixed (task " + known.fixTask() + ")");
             }
-            var task = submit(account, repository, Prompts.fix(repository, number, settings),
-                    settings.fixModel(), settings.fixEffort(), issueLink(repository, number), "issue " + key);
-            ledger.update(account.id(), s -> {
-                s.issues().merge(key, new AutopilotLedger.Issue(null, task.id()), (a, b) -> a.withFix(task.id()));
-                return s;
-            });
-            return Verdict.queued("fix of " + key, task);
+            if (known != null && known.fixTask() == null && known.planTask() != null
+                    && running(account, known.planTask())) {
+                return Verdict.ignored(key + " is being planned (task " + known.planTask() + ")");
+            }
+            return startWork(account, settings, repository, number);
         }
         return Verdict.ignored("label " + label);
+    }
+
+    /** A plan first, unless the plan model is {@code none}: then the implementation at once. */
+    private Verdict startWork(Account account, GitHubAutopilot settings, String repository, int number) {
+        var key = repository + "#" + number;
+        if (!settings.plans()) {
+            return implement(account, settings, repository, number, null);
+        }
+        var task = submit(account, repository, Prompts.plan(repository, number, settings), settings.planModel(),
+                settings.planEffort(), issueLink(repository, number), "issue " + key);
+        ledger.update(account.id(), s -> {
+            s.issues().merge(key, new AutopilotLedger.Issue(null, null, task.id()), (a, b) -> a.withPlan(task.id()));
+            return s;
+        });
+        return Verdict.queued("plan of " + key, task);
+    }
+
+    private Verdict implement(Account account, GitHubAutopilot settings, String repository, int number,
+                              String plan) {
+        var key = repository + "#" + number;
+        var task = submit(account, repository, Prompts.fix(repository, number, settings, plan), settings.fixModel(),
+                settings.fixEffort(), issueLink(repository, number), "issue " + key);
+        ledger.update(account.id(), s -> {
+            s.issues().merge(key, new AutopilotLedger.Issue(null, task.id()), (a, b) -> a.withFix(task.id()));
+            return s;
+        });
+        return Verdict.queued("implementation of " + key, task);
+    }
+
+    /**
+     * A task of the account ended. When it was the plan of an issue with no implementation yet, and
+     * the plan is ready: the implementation starts, unless the account waits for approval. A plan
+     * that ended asking (needs clarification, a question) waits for an author's comment.
+     */
+    public Verdict taskEnded(Account account, String taskId) {
+        var settings = account.github();
+        var state = ledger.read(account.id());
+        var entry = state.issues().entrySet().stream()
+                .filter(e -> taskId.equals(e.getValue().planTask()) && e.getValue().fixTask() == null)
+                .findFirst();
+        if (entry.isEmpty()) {
+            return Verdict.ignored("task " + taskId + " is no plan waiting for its implementation");
+        }
+        var key = entry.get().getKey();
+        var task = tasks.get(account, taskId).orElse(null);
+        if (task == null || task.state() != Task.State.DONE) {
+            return Verdict.ignored("the plan of " + key + " did not finish");
+        }
+        var plan = task.result() == null ? "" : task.result().strip();
+        if (task.needsInput() || plan.startsWith(NEEDS_CLARIFICATION) || plan.isBlank()) {
+            return Verdict.ignored("the plan of " + key + " waits for an answer on the issue");
+        }
+        if (settings.approvePlan()) {
+            return Verdict.ignored("the plan of " + key + " waits for an author's approval");
+        }
+        var hash = key.lastIndexOf('#');
+        var verdict = implement(account, settings, key.substring(0, hash), Integer.parseInt(key.substring(hash + 1)),
+                plan);
+        log.info("GitHub autopilot: the plan of {} is ready: {}", key, verdict.message());
+        return verdict;
+    }
+
+    static boolean approves(String comment) {
+        var c = comment == null ? "" : comment.strip().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[.!¡]+$", "").replaceAll("^[¡]+", "").strip();
+        return APPROVALS.contains(c);
     }
 
     // --- comments and reviews -------------------------------------------------------------------
@@ -212,6 +289,14 @@ public class Autopilot {
         } else {
             var known = state.issues().get(key);
             taskId = known == null ? null : known.latest();
+            // A plan that is ready and waits: an approval starts the implementation; anything else revises it.
+            if (known != null && known.fixTask() == null && known.planTask() != null && approves(body)) {
+                var plan = tasks.get(account, known.planTask()).orElse(null);
+                if (plan != null && plan.state() == Task.State.DONE && plan.result() != null
+                        && !plan.result().strip().startsWith(NEEDS_CLARIFICATION)) {
+                    return implement(account, account.github(), repository, number, plan.result().strip());
+                }
+            }
         }
         if (taskId == null) {
             return Verdict.ignored("no task of the autopilot works on " + key);
@@ -296,10 +381,22 @@ public class Autopilot {
             return Verdict.ignored("no spec under " + settings.specsPath());
         }
         var after = text(payload.path("after"));
-        var task = submit(account, repository, Prompts.specs(repository, new ArrayList<>(specs), after, settings),
-                settings.fixModel(), settings.fixEffort(), "https://github.com/" + repository + "/commit/" + after,
-                "specs in " + repository + "@" + (after.length() > 7 ? after.substring(0, 7) : after));
-        return Verdict.queued("specs " + String.join(", ", specs), task);
+        var files = new ArrayList<>(specs);
+        int number;
+        try {
+            number = github.openIssue(account.githubToken(), repository, Prompts.specsIssueTitle(files),
+                    Prompts.specsIssueBody(files, after));
+        } catch (GitHubClient.GitHubException e) {
+            // No issue to plan on: the specs are implemented at once, as one task.
+            log.warn("GitHub autopilot could not open an issue for the specs of {}: {}", repository, e.getMessage());
+            var task = submit(account, repository, Prompts.specs(repository, files, after, settings),
+                    settings.fixModel(), settings.fixEffort(), "https://github.com/" + repository + "/commit/" + after,
+                    "specs in " + repository + "@" + (after.length() > 7 ? after.substring(0, 7) : after));
+            return Verdict.queued("specs " + String.join(", ", specs), task);
+        }
+        var verdict = startWork(account, settings, repository, number);
+        return new Verdict(verdict.status(), "specs " + String.join(", ", specs) + " in issue #" + number + ": "
+                + verdict.message());
     }
 
     // --- helpers ----------------------------------------------------------------------------------

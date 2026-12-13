@@ -36,6 +36,10 @@ class AutopilotTest {
     final List<Submitted> submitted = new ArrayList<>();
     final List<FollowedUp> followedUp = new ArrayList<>();
     final Map<String, Task.State> states = new HashMap<>();
+    final Map<String, String> results = new HashMap<>();
+    final List<String> openedIssues = new ArrayList<>();
+    /** GitHub's answer to opening an issue: its number, or null for a refusal. */
+    Integer nextIssue = null;
     int next = 1;
 
     @TempDir
@@ -46,8 +50,9 @@ class AutopilotTest {
 
     @BeforeEach
     void setUp() {
+        // No planning unless a test asks for it: the label goes straight to the implementation.
         account = account(new GitHubAutopilot(List.of(REPO), List.of("ana"), null, null, null, null, null, null,
-                null));
+                null, "none", null, false));
         autopilot = new Autopilot(new Autopilot.Tasks() {
             @Override
             public Task submit(Account account, Task.Origin origin, String message, String systemPrompt,
@@ -73,9 +78,35 @@ class AutopilotTest {
 
             @Override
             public Optional<Task> get(Account account, String id) {
-                return Optional.ofNullable(states.get(id)).map(s -> task(id, s));
+                return Optional.ofNullable(states.get(id)).map(s -> task(id, s, results.get(id)));
             }
-        }, new AutopilotLedger(workspaces.toString()));
+        }, new AutopilotLedger(workspaces.toString()), new GitHubClient("https://api.github.test", request -> {
+            openedIssues.add(request.uri().getPath() + " " + request.headers().firstValue("Authorization").orElse(""));
+            return response(nextIssue == null ? 403 : 201, nextIssue == null ? "{}" : "{\"number\":" + nextIssue + "}");
+        }));
+    }
+
+    static java.net.http.HttpResponse<String> response(int status, String body) {
+        return new java.net.http.HttpResponse<>() {
+            public int statusCode() { return status; }
+            public java.net.http.HttpRequest request() { return null; }
+            public Optional<java.net.http.HttpResponse<String>> previousResponse() { return Optional.empty(); }
+            public java.net.http.HttpHeaders headers() { return java.net.http.HttpHeaders.of(Map.of(), (a, b) -> true); }
+            public String body() { return body; }
+            public Optional<javax.net.ssl.SSLSession> sslSession() { return Optional.empty(); }
+            public java.net.URI uri() { return null; }
+            public java.net.http.HttpClient.Version version() { return java.net.http.HttpClient.Version.HTTP_1_1; }
+        };
+    }
+
+    void planning(boolean approve) {
+        account = account(new GitHubAutopilot(List.of(REPO), List.of("ana"), null, null, null, null, null, null,
+                null, null, null, approve));
+    }
+
+    void finish(String id, String result) {
+        states.put(id, Task.State.DONE);
+        results.put(id, result);
     }
 
     static Account account(GitHubAutopilot github) {
@@ -85,8 +116,12 @@ class AutopilotTest {
     }
 
     static Task task(String id, Task.State state) {
+        return task(id, state, null);
+    }
+
+    static Task task(String id, Task.State state, String result) {
         return new Task(id, "ana-claude", "task-" + id, "t", "m", null, state, Instant.now(), null, null, null,
-                List.of(), null, null, null, null, "ana", null, null, null, false, null, null, 0, null, List.of(),
+                List.of(), result, null, null, null, "ana", null, null, null, false, null, null, 0, null, List.of(),
                 null, null, true, null);
     }
 
@@ -142,11 +177,11 @@ class AutopilotTest {
     }
 
     @Test
-    void the_fix_label_starts_a_fix_with_the_strong_model() {
+    void without_planning_the_fix_label_starts_the_implementation_with_its_model() {
         send("issues", "d1", labeled("ana", "baton:implement", 7));
         var s = submitted.getFirst();
-        assertThat(s.model()).isEqualTo("opus");
-        assertThat(s.effort()).isEqualTo("high");
+        assertThat(s.model()).isEqualTo("sonnet");
+        assertThat(s.effort()).isEqualTo("medium");
         assertThat(s.message()).contains("Closes #7");
     }
 
@@ -235,8 +270,9 @@ class AutopilotTest {
                             {"message":"Mine\\n<!-- baton-autopilot -->","added":["specs/sneaky.md"]}]}""";
         var verdict = send("push", "d1", push);
         assertThat(verdict.message()).startsWith("specs specs/greeting.md, specs/cli.md");
+        assertThat(openedIssues).containsExactly("/repos/ana/hello/issues Bearer gh");
         var s = submitted.getFirst();
-        assertThat(s.model()).isEqualTo("opus");
+        assertThat(s.model()).isEqualTo("sonnet");
         assertThat(s.message()).contains("- specs/greeting.md").contains("- specs/cli.md")
                 .doesNotContain("sneaky").contains("0123456789ab");
         assertThat(s.origin().link()).isEqualTo("https://github.com/ana/hello/commit/0123456789abcdef");
@@ -269,5 +305,110 @@ class AutopilotTest {
         assertThat(Autopilot.taskOfBranch("baton/task-ab12cd34")).contains("ab12cd34");
         assertThat(Autopilot.taskOfBranch("baton/task-x/y")).isEmpty();
         assertThat(Autopilot.taskOfBranch(null)).isEmpty();
+    }
+
+    @Test
+    void with_planning_the_fix_label_starts_a_plan_with_the_strong_model_and_its_end_the_implementation() {
+        planning(false);
+        assertThat(send("issues", "d1", labeled("ana", "baton:implement", 7)).message())
+                .isEqualTo("plan of ana/hello#7: task t1");
+        var plan = submitted.getFirst();
+        assertThat(plan.model()).isEqualTo("opus");
+        assertThat(plan.effort()).isEqualTo("high");
+        assertThat(plan.message()).contains("Plan the implementation of issue #7").contains("Change nothing")
+                .contains("## Plan");
+        assertThat(send("issues", "d2", labeled("ana", "baton:implement", 7)).message()).contains("being planned");
+
+        finish("t1", "## Plan\nAdd greet() to Hello.java");
+        assertThat(autopilot.taskEnded(account, "t1").message()).isEqualTo("implementation of ana/hello#7: task t2");
+        var impl = submitted.get(1);
+        assertThat(impl.model()).isEqualTo("sonnet");
+        assertThat(impl.effort()).isEqualTo("medium");
+        assertThat(impl.message()).contains("<plan>").contains("Add greet() to Hello.java")
+                .contains("Resolve issue #7");
+        // Only once: the plan's end is not seen twice, nor is any other task a plan.
+        assertThat(autopilot.taskEnded(account, "t1").message()).contains("no plan waiting");
+        assertThat(autopilot.taskEnded(account, "t2").message()).contains("no plan waiting");
+
+        states.put("t2", Task.State.DONE);
+        send("issue_comment", "d3", comment("ana", 7, "Also a test", false));
+        assertThat(followedUp.getLast().id()).isEqualTo("t2");
+    }
+
+    @Test
+    void a_plan_that_asks_waits_for_an_answer_which_revises_it() {
+        planning(false);
+        send("issues", "d1", labeled("ana", "baton:implement", 7));
+        finish("t1", Autopilot.NEEDS_CLARIFICATION + "\nWhich language?");
+        assertThat(autopilot.taskEnded(account, "t1").message()).contains("waits for an answer");
+        assertThat(submitted).hasSize(1);
+        // The answer goes to the plan, not to an implementation, even if it reads like an approval.
+        assertThat(send("issue_comment", "d2", comment("ana", 7, "ok", false)).message())
+                .isEqualTo("carried on: task t1");
+        finish("t1", "## Plan\nJava 25");
+        assertThat(autopilot.taskEnded(account, "t1").message()).startsWith("implementation of ana/hello#7");
+    }
+
+    @Test
+    void with_approval_the_implementation_waits_for_an_authors_ok_and_other_comments_revise_the_plan() {
+        planning(true);
+        send("issues", "d1", labeled("ana", "baton:implement", 7));
+        finish("t1", "## Plan\nv1");
+        assertThat(autopilot.taskEnded(account, "t1").message()).contains("waits for an author's approval");
+        assertThat(submitted).hasSize(1);
+
+        assertThat(send("issue_comment", "d2", comment("ana", 7, "Use records instead", false)).message())
+                .isEqualTo("carried on: task t1");
+        finish("t1", "## Plan\nv2 with records");
+        autopilot.taskEnded(account, "t1");
+        assertThat(submitted).hasSize(1);
+        assertThat(send("issue_comment", "d3", comment("mallory", 7, "ok", false)).message())
+                .contains("not one of the authors");
+
+        assertThat(send("issue_comment", "d4", comment("ana", 7, "OK!", false)).message())
+                .isEqualTo("implementation of ana/hello#7: task t2");
+        assertThat(submitted.get(1).message()).contains("v2 with records").doesNotContain("v1");
+        states.put("t2", Task.State.DONE);
+        assertThat(send("issue_comment", "d5", comment("ana", 7, "ok", false)).message())
+                .isEqualTo("carried on: task t2");
+    }
+
+    @Test
+    void the_plan_model_none_skips_planning() {
+        assertThat(account.github().plans()).isFalse();
+        assertThat(send("issues", "d1", labeled("ana", "baton:implement", 7)).message())
+                .startsWith("implementation of ana/hello#7");
+    }
+
+    @Test
+    void specs_get_an_issue_of_their_own_where_they_are_planned() {
+        planning(false);
+        nextIssue = 21;
+        var push = """
+                {"ref":"refs/heads/main","after":"abc123","repository":{"full_name":"ana/hello",
+                 "default_branch":"main"},"sender":{"login":"ana","type":"User"},
+                 "commits":[{"message":"Add specs","added":["specs/greeting.md"],"modified":[]}]}""";
+        assertThat(send("push", "d1", push).message())
+                .isEqualTo("specs specs/greeting.md in issue #21: plan of ana/hello#21: task t1");
+        assertThat(submitted.getFirst().message()).contains("issue #21");
+        finish("t1", "## Plan\nGreet");
+        assertThat(autopilot.taskEnded(account, "t1").message()).startsWith("implementation of ana/hello#21");
+    }
+
+    @Test
+    void approvals_are_whole_short_comments() {
+        assertThat(Autopilot.approves("ok")).isTrue();
+        assertThat(Autopilot.approves(" LGTM. ")).isTrue();
+        assertThat(Autopilot.approves("¡dale!")).isTrue();
+        assertThat(Autopilot.approves("ok but use records")).isFalse();
+        assertThat(Autopilot.approves("not ok")).isFalse();
+        assertThat(Autopilot.approves(null)).isFalse();
+    }
+
+    @Test
+    void the_specs_issue_names_its_files_and_is_marked() {
+        assertThat(Prompts.specsIssueTitle(List.of("specs/a.md", "specs/sub/b.md"))).isEqualTo("Implement a.md, b.md");
+        assertThat(Prompts.specsIssueBody(List.of("specs/a.md"), "abc")).contains("- `specs/a.md`").contains("abc")
+                .contains(Autopilot.MARKER);
     }
 }

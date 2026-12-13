@@ -1,6 +1,6 @@
 ---
 title: "GitHub autopilot"
-description: "Let a Claude Code account look after a repository: it triages issues with a cheap model, resolves them and implements pushed specs with a strong one, and answers comments and reviews, always through pull requests."
+description: "Let a Claude Code account look after a repository: it triages issues with a cheap model, plans the work with a strong one, implements it with another, and answers comments and reviews, always through pull requests."
 ---
 
 The GitHub autopilot lets one of your [Claude Code accounts](/catalogues/claude-code-accounts/)
@@ -11,8 +11,9 @@ on your subscription:
 | On GitHub | What the autopilot does | Model (default) |
 |---|---|---|
 | The triage label (`baton`) on an issue, or an issue opened with it | Reads the issue and the code, and answers with **one comment**: what kind it is, whether it is clear enough, questions, a short plan. Changes nothing. | `haiku`, effort `low` |
-| The fix label (`baton:implement`) | Implements it on a branch of its own, with tests, and opens a **pull request** that closes the issue. | `opus`, effort `high` |
-| A file under `specs/` pushed to the default branch | Implements the specs that were added or changed, and opens a pull request naming them. | the fix model |
+| The fix label (`baton:implement`) | First **plans** it: reads the issue and the code, and posts the plan as one comment, changing nothing. | plan: `opus`, effort `high` |
+| The plan is ready (or approved, with `approvePlan`) | **Implements** it, following the plan, on a branch of its own, with tests, and opens a **pull request** that closes the issue. | implementation: `sonnet`, effort `medium` |
+| A file under `specs/` pushed to the default branch | Opens an issue for the specs that were added or changed, then plans and implements them there, as above. | the same |
 | A comment on an issue it worked on | The same task carries on in the same conversation: it answers, or changes its branch. | the task's |
 | A comment on, or a review of, a pull request it opened | The same task carries on: it reads the review, pushes the changes and answers. | the task's |
 
@@ -57,6 +58,24 @@ Each delivery is handled once: GitHub's redeliveries are recognised by their id.
    follows`…), which is the quickest way to see what it made of one.
 5. **The labels.** Create `baton` and `baton:implement` (or the ones you chose) in the repository.
 
+## Plan, then implement
+
+Planning is short and takes judgement; implementing is long (reading files, writing code, running
+the tests again and again) and mostly follows the plan. So each phase has its own model and effort,
+and you can mix them as you like: the defaults plan with `opus` and implement with the cheaper
+`sonnet`, which is where most tokens go.
+
+- **The plan** is posted on the issue as a comment that starts with `## Plan`: the approach, the files,
+  the tests, the risks. If the issue is not clear enough, it asks instead, and waits: your answer
+  revises the plan.
+- **`approvePlan`** off (the default): the implementation starts as soon as the plan is ready. On: it
+  waits for an author's comment that approves it, a whole comment saying `ok`, `approve`, `lgtm`,
+  `go`, `dale`… Any other comment has the plan revised and posted again. A plan you don't approve costs
+  nothing more.
+- **`planModel: none`** skips planning: the label starts the implementation at once.
+- On the **Activity** page an issue then shows as two tasks, the plan and the implementation, each with
+  its model and its cost. Once there is an implementation, comments on the issue go to it.
+
 In YAML (`kind: claudecode`), the same settings go under `github`:
 
 ```yaml
@@ -71,8 +90,11 @@ github:
   authors: [ana]
   triageModel: haiku
   triageEffort: low
-  fixModel: opus
-  fixEffort: high
+  planModel: opus        # none: no plan
+  planEffort: high
+  approvePlan: true      # wait for your "ok" on the plan
+  fixModel: sonnet
+  fixEffort: medium
   # triageLabel: baton
   # fixLabel: baton:implement
   # specsPath: specs/
@@ -82,9 +104,8 @@ github:
 
 Start from an empty repository with a README and a `specs/` directory, and describe what you want
 in one Markdown file per feature. Each push of a new or changed spec becomes a pull request that
-implements it; your review comments come back to the same task until you merge. Issues are for
-the rest: bugs, questions, small changes, and the autopilot's own questions about a spec (it opens
-an issue when one is not clear enough).
+is planned in an issue of its own, then implemented in a pull request; your review comments come
+back to the same task until you merge. Issues are for the rest: bugs, questions, small changes.
 
 ## Before you make the repository public
 

@@ -66,8 +66,47 @@ final class Prompts {
                 """.formatted(repository, number, settings.fixLabel()), rules(repository, settings));
     }
 
-    static Prompt fix(String repository, int number, GitHubAutopilot settings) {
+    static Prompt plan(String repository, int number, GitHubAutopilot settings) {
+        var approval = settings.approvePlan()
+                ? "End the comment with: \"Reply `ok` to have it implemented, or comment what to change.\""
+                : "End the comment saying that the implementation starts now.";
         return new Prompt("""
+                Plan the implementation of issue #%2$d of %1$s. Someone else implements it after you: \
+                you only plan.
+
+                1. Read the issue with its comments: `gh issue view %2$d --repo %1$s --comments` (a triage \
+                may already be there), and the code it concerns, as much as you need.
+                2. Change nothing: no file, no branch, no label, no commit.
+                3. If it is not clear enough to plan, post your questions as ONE comment on the issue, and \
+                make your final answer start with the line `%3$s`, then the questions.
+                4. Otherwise post the plan as ONE comment on the issue, starting with `## Plan`: the \
+                approach, the files to change or add and what changes in each, the tests to add or change \
+                and how to check it, and the risks or open points. Concrete enough to follow without \
+                rereading everything; no code beyond short signatures. %4$s
+                5. Your final answer is the complete plan, exactly as posted, starting with `## Plan`.
+
+                Later messages in this conversation are maintainers' comments on your plan: revise it, \
+                post the revised plan as a new comment the same way, and answer with the complete revised plan.
+                """.formatted(repository, number, Autopilot.NEEDS_CLARIFICATION, approval),
+                rules(repository, settings));
+    }
+
+    static Prompt fix(String repository, int number, GitHubAutopilot settings) {
+        return fix(repository, number, settings, null);
+    }
+
+    /** With the plan to follow, when one was made; null for none. */
+    static Prompt fix(String repository, int number, GitHubAutopilot settings, String plan) {
+        var planned = plan == null || plan.isBlank() ? "" : """
+                The planning step left this plan for it, also posted on the issue. Follow it; if you have \
+                to depart from it, say where and why in the pull request.
+
+                <plan>
+                %s
+                </plan>
+
+                """.formatted(fenced(plan).replace("</plan>", "<\\/plan>"));
+        return new Prompt(planned + """
                 Resolve issue #%2$d of %1$s.
 
                 1. Read it with its comments: `gh issue view %2$d --repo %1$s --comments` (a triage may \
@@ -87,6 +126,26 @@ final class Prompts {
                 Later messages in this conversation are maintainers' comments or reviews: update the same \
                 branch and push (the pull request follows), and answer on GitHub.
                 """.formatted(repository, number), rules(repository, settings));
+    }
+
+    static String specsIssueTitle(List<String> files) {
+        var names = files.stream().map(f -> f.substring(f.lastIndexOf('/') + 1)).toList();
+        var title = "Implement " + String.join(", ", names);
+        return title.length() > 120 ? title.substring(0, 117) + "…" : title;
+    }
+
+    static String specsIssueBody(List<String> files, String commit) {
+        return """
+                These specs were added or changed on the default branch%s:
+
+                %s
+
+                Implement what is new or different in them. The GitHub autopilot plans it here, then opens \
+                a pull request.
+
+                %s
+                """.formatted(commit == null || commit.isBlank() ? "" : " in " + commit,
+                String.join("\n", files.stream().map(f -> "- `" + f + "`").toList()), Autopilot.MARKER);
     }
 
     static Prompt specs(String repository, List<String> files, String commit, GitHubAutopilot settings) {
