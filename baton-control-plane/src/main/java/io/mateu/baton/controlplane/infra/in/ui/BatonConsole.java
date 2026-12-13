@@ -33,7 +33,7 @@ import io.mateu.baton.controlplane.infra.in.ui.pages.route.RouteCrudOrchestrator
 @Logo("/images/baton.svg")
 @FavIcon("/images/baton.svg")
 @Style(StyleConstants.FULL_WIDTH)
-@AI(sse = "/ai/api/agent/stream")
+@AI(sse = "/ai/api/agent/stream", conversations = "/ai/api/conversations")
 @App(value = AppVariant.MENU_ON_LEFT, themeToggle = true, accentColor = "#5B4BDB")
 public class BatonConsole {
 
