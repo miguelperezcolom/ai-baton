@@ -185,6 +185,7 @@ Readiness (`/actuator/health/readiness`) stays down until the runtime has reache
 | `BATON_CLAUDE_CODE_MAX_QUEUED_TASKS` | `20` | Background tasks an account may have waiting. |
 | `BATON_CLAUDE_CODE_TASK_RETRY` | `15s` | How long a task waits before trying again when its account is at its turn limit. |
 | `BATON_CLAUDE_CODE_TASK_PAUSE_WAIT` | `2m` | A task asked to pause stops at its next safe point (no tool at work), or after this at the latest. |
+| `BATON_CLAUDE_CODE_TRANSCRIPT_RETENTION_DAYS` | `90` | Days a task's [transcript](/guides/agent-activity/#conversation) is kept after its last entry; checked at startup and daily. A removed task's goes with it. |
 | `BATON_ACTIVITY_ADMIN_ROLE` | `baton-activity-admin` | The role that sees everyone's tasks in [Agent activity](/guides/agent-activity/) and may pause, resume or cancel them. |
 | `BATON_CLAUDE_CODE_TASK_TOOLS_URL` | `http://127.0.0.1:${SERVER_PORT}` | Where a task's Claude Code reaches this service's MCP server for its progress tools. The CLI runs in the same container, so the default fits. |
 | `BATON_SMTP_HOST`, `BATON_SMTP_PORT` (`587`), `BATON_SMTP_USERNAME`, `BATON_SMTP_PASSWORD` | | Mail server for the accounts' `notifyEmail`. Unset: no email. `BATON_SMTP_AUTH` and `BATON_SMTP_STARTTLS` default to `true`. |

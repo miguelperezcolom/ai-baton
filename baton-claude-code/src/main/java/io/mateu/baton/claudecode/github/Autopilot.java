@@ -169,7 +169,7 @@ public class Autopilot {
                 return Verdict.ignored(key + " is being triaged (task " + known.triageTask() + ")");
             }
             var task = submit(account, repository, Prompts.triage(repository, number, settings),
-                    settings.triageModel(), settings.triageEffort());
+                    settings.triageModel(), settings.triageEffort(), issueLink(repository, number), "issue " + key);
             ledger.update(account.id(), s -> {
                 s.issues().merge(key, new AutopilotLedger.Issue(task.id(), null), (a, b) -> a.withTriage(task.id()));
                 return s;
@@ -181,7 +181,7 @@ public class Autopilot {
                 return Verdict.ignored(key + " is being fixed (task " + known.fixTask() + ")");
             }
             var task = submit(account, repository, Prompts.fix(repository, number, settings),
-                    settings.fixModel(), settings.fixEffort());
+                    settings.fixModel(), settings.fixEffort(), issueLink(repository, number), "issue " + key);
             ledger.update(account.id(), s -> {
                 s.issues().merge(key, new AutopilotLedger.Issue(null, task.id()), (a, b) -> a.withFix(task.id()));
                 return s;
@@ -297,14 +297,21 @@ public class Autopilot {
         }
         var after = text(payload.path("after"));
         var task = submit(account, repository, Prompts.specs(repository, new ArrayList<>(specs), after, settings),
-                settings.fixModel(), settings.fixEffort());
+                settings.fixModel(), settings.fixEffort(), "https://github.com/" + repository + "/commit/" + after,
+                "specs in " + repository + "@" + (after.length() > 7 ? after.substring(0, 7) : after));
         return Verdict.queued("specs " + String.join(", ", specs), task);
     }
 
     // --- helpers ----------------------------------------------------------------------------------
 
-    private Task submit(Account account, String repository, Prompts.Prompt prompt, String model, String effort) {
-        var origin = new Task.Origin(account.owner(), account.owner(), List.of(), null, null, null, null);
+    private static String issueLink(String repository, int number) {
+        return "https://github.com/" + repository + "/issues/" + number;
+    }
+
+    private Task submit(Account account, String repository, Prompts.Prompt prompt, String model, String effort,
+                        String link, String source) {
+        var origin = new Task.Origin(account.owner(), account.owner(), List.of(), null, null, null, null, link,
+                source);
         return tasks.submit(account, origin, prompt.message(), prompt.system(), model, effort,
                 repositoryUrl(account, repository));
     }

@@ -70,6 +70,10 @@ public class ActivityPage {
     static final int REFRESH_MILLIS = 5_000;
     static final int QUIET_REFRESHES = 6;
     static final int RESULT_SHOWN = 4_000;
+    /** Transcript entries read for the Conversation, the newest. */
+    static final int CONVERSATION_ENTRIES = 300;
+    /** Characters of a tool result shown; the transcript keeps up to 2000. */
+    static final int TOOL_RESULT_SHOWN = 600;
 
     final ClaudeCodeActivityClient client;
     final ClaudeCodeAccountQueryService accounts;
@@ -123,6 +127,13 @@ public class ActivityPage {
             + "\"Carry on where you left off.\").")
     String message;
 
+    @Section("Conversation")
+    @ReadOnly
+    @Stereotype(FieldStereotype.html)
+    @Colspan(2)
+    @Label("")
+    String conversation;
+
     @Section("New task")
     @io.mateu.uidl.annotations.Lookup(search = ActivityNewTaskOptions.class, label = ActivityNewTaskOptions.class)
     @Label("Account")
@@ -170,6 +181,7 @@ public class ActivityPage {
                 task = tasks.isEmpty() ? null : key(tasks.getFirst());
             }
             details = task == null ? "" : detailsHtml(client.task(account(task), id(task), bearer(request)));
+            conversation = conversationOf(request);
             shown = (allAgents ? "all:" : "own:") + task;
         } catch (ClaudeCodeActivityClient.RefusedException e) {
             seen = -1;
@@ -178,6 +190,7 @@ public class ActivityPage {
             }
             summary = "<p style=\"color: var(--lumo-error-text-color)\">" + esc(e.getMessage()) + "</p>";
             details = "";
+            conversation = "";
         }
         return new State(this);
     }
@@ -187,10 +200,24 @@ public class ActivityPage {
     public Object load(HttpRequest request) {
         try {
             details = task == null ? "" : detailsHtml(client.task(account(task), id(task), bearer(request)));
+            conversation = conversationOf(request);
         } catch (ClaudeCodeActivityClient.RefusedException e) {
             details = "<p>" + esc(e.getMessage()) + "</p>";
+            conversation = "";
         }
         return new State(this);
+    }
+
+    /** The chosen task's conversation; a transcript that cannot be read does not hide its details. */
+    private String conversationOf(HttpRequest request) {
+        if (task == null) {
+            return "";
+        }
+        try {
+            return conversationHtml(client.transcript(account(task), id(task), CONVERSATION_ENTRIES, bearer(request)));
+        } catch (ClaudeCodeActivityClient.RefusedException e) {
+            return "<p><small>The conversation cannot be shown: " + esc(e.getMessage()) + "</small></p>";
+        }
     }
 
     /** An account was chosen: its model and effort, and its repository when it has only one. */
@@ -442,6 +469,12 @@ public class ActivityPage {
                         : " · branch <code>" + esc(t.branch()) + "</code>")
                 .append(t.repository() == null ? "" : " · repository <code>" + esc(t.repository()) + "</code>")
                 .append("</small></p>");
+        if (t.link() != null && t.link().startsWith("https://")) {
+            out.append("<p style=\"margin:0 0 8px 0\"><small>From <a href=\"").append(esc(t.link()))
+                    .append("\" target=\"_blank\" rel=\"noopener noreferrer\">")
+                    .append(esc(t.source() == null || t.source().isBlank() ? t.link() : t.source()))
+                    .append("</a></small></p>");
+        }
         out.append(checklist(t));
         if (t.step() != null) {
             out.append("<p style=\"margin:0 0 4px 0\"><b>Step:</b> ").append(esc(t.step())).append("</p>");
@@ -477,6 +510,67 @@ public class ActivityPage {
             out.append("</ul>");
         }
         return out.toString();
+    }
+
+    /**
+     * What the task was told, wrote and did, newest first: each run starts with what it was told, and
+     * ends with its answer (or why it failed). Tool results are cut short.
+     */
+    static String conversationHtml(List<ClaudeCodeActivityClient.Entry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return "<p><small>Nothing recorded yet. Tasks keep what they say and do from their next run on.</small></p>";
+        }
+        var out = new StringBuilder("<p style=\"margin:0 0 6px 0\"><small>Newest first · the last ")
+                .append(entries.size()).append(entries.size() == 1 ? " entry" : " entries")
+                .append(" · secrets are taken out before anything is kept</small></p>")
+                .append("<div style=\"display:grid; gap:6px\">");
+        for (var e : entries.reversed()) {
+            var tone = e.error() ? "error" : switch (String.valueOf(e.kind())) {
+                case "PROMPT" -> "primary";
+                case "RESULT" -> "success";
+                case "FAILURE" -> "error";
+                default -> "contrast";
+            };
+            var text = e.text() == null ? "" : e.text();
+            if ("TOOL_RESULT".equals(e.kind()) && text.length() > TOOL_RESULT_SHOWN) {
+                text = text.substring(0, TOOL_RESULT_SHOWN) + "…";
+            }
+            out.append("<div style=\"padding:4px 8px; border-left: 3px solid var(--lumo-").append(tone)
+                    .append("-color-50pct, #ccc)\"><small style=\"opacity:.7\">").append(esc(time(e.at())))
+                    .append(" · run ").append(e.run()).append(" · ").append(kindLabel(e)).append("</small>");
+            if ("TOOL".equals(e.kind())) {
+                out.append("<div><code>").append(esc(text)).append("</code></div>");
+            } else if ("TOOL_RESULT".equals(e.kind())) {
+                out.append("<div style=\"white-space: pre-wrap; font-family: monospace; font-size: var(--lumo-font-size-xs, 12px); "
+                        + "opacity:.85\">").append(esc(text)).append("</div>");
+            } else {
+                out.append("<div style=\"white-space: pre-wrap\">").append(esc(text)).append("</div>");
+            }
+            out.append("</div>");
+        }
+        return out.append("</div>").toString();
+    }
+
+    private static String kindLabel(ClaudeCodeActivityClient.Entry e) {
+        return switch (String.valueOf(e.kind())) {
+            case "PROMPT" -> "<b>told</b>";
+            case "TEXT" -> "<b>said</b>";
+            case "TOOL" -> "<b>used</b> " + esc(e.tool());
+            case "TOOL_RESULT" -> e.error() ? "<b>tool failed</b>" : "tool result";
+            case "RESULT" -> e.error() ? "<b>ended with an error</b>" : "<b>answered</b>";
+            case "FAILURE" -> "<b>failed</b>";
+            default -> esc(e.kind());
+        };
+    }
+
+    /** {@code 2026-12-13T10:15:30.123Z} as {@code 2026-12-13 10:15:30}. */
+    static String time(String iso) {
+        if (iso == null) {
+            return "";
+        }
+        var s = iso.replace('T', ' ');
+        var dot = s.indexOf('.');
+        return dot > 0 ? s.substring(0, dot) : s.endsWith("Z") ? s.substring(0, s.length() - 1) : s;
     }
 
     /** The plan's steps, when the task named them: done, the current one, still to do. */

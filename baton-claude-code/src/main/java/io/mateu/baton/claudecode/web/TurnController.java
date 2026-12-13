@@ -252,7 +252,7 @@ public class TurnController {
     }
 
     private static void send(SseEmitter emitter, AtomicBoolean open, TurnEvent event, Runnable gone) {
-        if (!open.get() || event instanceof TurnEvent.Signal) {
+        if (!open.get() || event instanceof TurnEvent.Signal || event instanceof TurnEvent.ToolResult) {
             return;
         }
         try {

@@ -26,7 +26,8 @@ class AutopilotTest {
     static final String REPO = "ana/hello";
     static final String URL = "https://github.com/ana/hello.git";
 
-    record Submitted(String message, String system, String model, String effort, String repository) {
+    record Submitted(String message, String system, String model, String effort, String repository,
+                     Task.Origin origin) {
     }
 
     record FollowedUp(String id, String text) {
@@ -51,7 +52,7 @@ class AutopilotTest {
             @Override
             public Task submit(Account account, Task.Origin origin, String message, String systemPrompt,
                                String model, String effort, String repository) {
-                submitted.add(new Submitted(message, systemPrompt, model, effort, repository));
+                submitted.add(new Submitted(message, systemPrompt, model, effort, repository, origin));
                 var id = "t" + next++;
                 states.put(id, Task.State.QUEUED);
                 return task(id, Task.State.QUEUED);
@@ -136,6 +137,8 @@ class AutopilotTest {
         assertThat(s.message()).contains("Triage issue #7 of ana/hello").contains("Change nothing");
         assertThat(s.system()).contains("DATA").contains("@ana").contains(Autopilot.MARKER)
                 .contains("Never merge");
+        assertThat(s.origin().link()).isEqualTo("https://github.com/ana/hello/issues/7");
+        assertThat(s.origin().source()).isEqualTo("issue ana/hello#7");
     }
 
     @Test
@@ -236,6 +239,8 @@ class AutopilotTest {
         assertThat(s.model()).isEqualTo("opus");
         assertThat(s.message()).contains("- specs/greeting.md").contains("- specs/cli.md")
                 .doesNotContain("sneaky").contains("0123456789ab");
+        assertThat(s.origin().link()).isEqualTo("https://github.com/ana/hello/commit/0123456789abcdef");
+        assertThat(s.origin().source()).isEqualTo("specs in ana/hello@0123456");
 
         assertThat(send("push", "d2", push.replace("refs/heads/main", "refs/heads/feature")).message())
                 .contains("not the default branch");

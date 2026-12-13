@@ -69,6 +69,41 @@ class ActivityEventsControllerTest {
                 .isEqualTo(502);
     }
 
+    @Test
+    void a_transcript_is_read_with_the_persons_token_and_refusals_are_passed_on() {
+        var sent = new ArrayList<HttpRequest>();
+        var client = new ClaudeCodeActivityClient("http://cc:8120", request -> {
+            sent.add(request);
+            return request.uri().getPath().contains("/bobs/")
+                    ? text(403, "{\"error\":\"Not yours.\"}")
+                    : text(200, "[{\"at\":\"2026-12-13T10:00:00Z\",\"run\":1,\"kind\":\"PROMPT\","
+                            + "\"text\":\"Fix it\",\"error\":false}]");
+        });
+        var controller = new ActivityEventsController(client);
+        var answer = controller.transcript("anas", "t1", 5000, token("ana-token"));
+        assertThat(answer.getStatusCode().value()).isEqualTo(200);
+        assertThat((java.util.List<?>) answer.getBody()).hasSize(1);
+        assertThat(sent.getFirst().uri().getQuery()).isEqualTo("limit=2000");
+        assertThat(sent.getFirst().headers().firstValue("Authorization")).contains("Bearer ana-token");
+
+        assertThat(controller.transcript("bobs", "t1", 10, token("ana-token")).getStatusCode().value()).isEqualTo(403);
+        assertThat(controller.transcript("../x", "t1", 10, token("ana-token")).getStatusCode().value()).isEqualTo(400);
+        assertThat(controller.transcript("anas", "t1", 10, null).getStatusCode().value()).isEqualTo(401);
+    }
+
+    static HttpResponse<String> text(int status, String body) {
+        return new HttpResponse<>() {
+            public int statusCode() { return status; }
+            public HttpRequest request() { return null; }
+            public Optional<HttpResponse<String>> previousResponse() { return Optional.empty(); }
+            public java.net.http.HttpHeaders headers() { return java.net.http.HttpHeaders.of(Map.of(), (a, b) -> true); }
+            public String body() { return body; }
+            public Optional<javax.net.ssl.SSLSession> sslSession() { return Optional.empty(); }
+            public URI uri() { return null; }
+            public java.net.http.HttpClient.Version version() { return java.net.http.HttpClient.Version.HTTP_1_1; }
+        };
+    }
+
     static JwtAuthenticationToken token(String value) {
         return new JwtAuthenticationToken(new Jwt(value, Instant.now(), Instant.now().plusSeconds(60),
                 Map.of("alg", "none"), Map.of("sub", "x")));

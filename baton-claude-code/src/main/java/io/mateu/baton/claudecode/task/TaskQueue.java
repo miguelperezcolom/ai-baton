@@ -66,14 +66,16 @@ public class TaskQueue {
     private final Map<String, String> owners = new ConcurrentHashMap<>();
     private final Duration pauseWait;
     private final TaskEvents events;
+    private final TaskTranscripts transcripts;
 
     @org.springframework.beans.factory.annotation.Autowired
     public TaskQueue(TaskStore store, TurnRunner runner, AccountClient accounts, TaskNotifier notifier,
-                     UsageClient usage, TaskEvents events,
+                     UsageClient usage, TaskEvents events, TaskTranscripts transcripts,
                      @Value("${baton.claude-code.tasks.max-queued:20}") int maxQueued,
                      @Value("${baton.claude-code.tasks.retry-busy:15s}") Duration retryBusy,
                      @Value("${baton.claude-code.tasks.pause-wait:2m}") Duration pauseWait) {
         this.events = events;
+        this.transcripts = transcripts;
         this.store = store;
         this.runner = runner;
         this.accounts = accounts;
@@ -94,6 +96,18 @@ public class TaskQueue {
     public TaskQueue(TaskStore store, TurnRunner runner, AccountClient accounts, TaskNotifier notifier,
                      UsageClient usage, int maxQueued, Duration retryBusy, Duration pauseWait) {
         this(store, runner, accounts, notifier, usage, TaskEvents.none(), maxQueued, retryBusy, pauseWait);
+    }
+
+    /** Keeping no transcripts. */
+    public TaskQueue(TaskStore store, TurnRunner runner, AccountClient accounts, TaskNotifier notifier,
+                     UsageClient usage, TaskEvents events, int maxQueued, Duration retryBusy, Duration pauseWait) {
+        this(store, runner, accounts, notifier, usage, events, TaskTranscripts.none(), maxQueued, retryBusy,
+                pauseWait);
+    }
+
+    /** What the task said and did, its last {@code limit} entries. */
+    public List<TaskTranscripts.Entry> transcript(String accountId, String id, int limit) {
+        return transcripts.read(accountId, id, limit);
     }
 
     /**
@@ -319,6 +333,7 @@ public class TaskQueue {
             }
         }
         store.delete(accountId, id);
+        transcripts.delete(accountId, id);
         log.info("Claude Code task {} removed: account={} by={} admin={} kept={}", id, accountId,
                 actor == null ? null : actor.who(), actor != null && actor.admin(), kept);
         return Optional.of(new Removal(task, kept));
@@ -603,6 +618,8 @@ public class TaskQueue {
         var saved = new Instant[]{clock.instant()};
         var reader = new ProgressReader();
         TurnEvent end = null;
+        transcripts.append(account, task, TaskTranscripts.Kind.PROMPT, null, task.prompt(), false);
+        var said = new StringBuilder();
         try {
             while (end == null && !cancelled.contains(id) && !pausing.containsKey(id)) {
                 try {
@@ -610,6 +627,7 @@ public class TaskQueue {
                             task.systemPrompt(), task.origin().who(), account.taskTimeoutMinutes(), true,
                             task.worktree() ? task.id() : null, task.model(), task.effort(),
                             task.worktree() ? task.repository() : null), event -> {
+                        record(account, task, event, said);
                         if (event instanceof TurnEvent.Tool tool) {
                             synchronized (tools) {
                                 tools.add(tool.summary());
@@ -642,6 +660,12 @@ public class TaskQueue {
             log.error("Claude Code task {} failed", id, e);
             end = new TurnEvent.Failure("The task failed: " + e.getMessage());
         }
+        flush(account, task, said);
+        if (end instanceof TurnEvent.Result r) {
+            transcripts.append(account, task, TaskTranscripts.Kind.RESULT, null, r.text(), r.error());
+        } else if (end instanceof TurnEvent.Failure f) {
+            transcripts.append(account, task, TaskTranscripts.Kind.FAILURE, null, f.message(), true);
+        }
         var current = live.getOrDefault(id, task);
         var pausedBy = pausing.remove(id);
         if (end instanceof TurnEvent.Result r) {
@@ -659,6 +683,30 @@ public class TaskQueue {
         } else {
             finish(account, current, Task.State.FAILED,
                     end instanceof TurnEvent.Failure f ? f.message() : "The task ended without an answer.", null, null);
+        }
+    }
+
+    /**
+     * Into the transcript: the text Claude Code writes in pieces goes in as one entry, when something
+     * else happens; tools and their results as they come. The final answer is written when the run ends.
+     */
+    private void record(Account account, Task task, TurnEvent event, StringBuilder said) {
+        if (event instanceof TurnEvent.Text t) {
+            said.append(t.text());
+        } else if (event instanceof TurnEvent.Tool tool) {
+            flush(account, task, said);
+            transcripts.append(account, task, TaskTranscripts.Kind.TOOL, tool.name(), tool.summary(), false);
+        } else if (event instanceof TurnEvent.ToolResult result) {
+            flush(account, task, said);
+            transcripts.append(account, task, TaskTranscripts.Kind.TOOL_RESULT, null, result.content(),
+                    result.error());
+        }
+    }
+
+    private void flush(Account account, Task task, StringBuilder said) {
+        if (!said.isEmpty()) {
+            transcripts.append(account, task, TaskTranscripts.Kind.TEXT, null, said.toString(), false);
+            said.setLength(0);
         }
     }
 

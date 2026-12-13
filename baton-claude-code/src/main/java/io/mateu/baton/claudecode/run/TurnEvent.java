@@ -25,6 +25,14 @@ public sealed interface TurnEvent {
     }
 
     /**
+     * What a tool gave back, cut short: kept in a background task's transcript, never streamed to a
+     * caller (it can be long, and the answer does not need it).
+     */
+    record ToolResult(String content, boolean error) implements TurnEvent {
+        public String type() { return "tool_result"; }
+    }
+
+    /**
      * A tool call that says how the work goes rather than doing any of it: Claude Code's own plan
      * ({@code TodoWrite}, {@code TaskCreate}, {@code TaskUpdate}) or Baton's task tools
      * ({@code report_progress}, {@code needs_input}). Read by the background tasks; never streamed

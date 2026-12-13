@@ -47,6 +47,8 @@ baton:
       retry-busy: ${BATON_CLAUDE_CODE_TASK_RETRY:15s}
       # A running task asked to pause stops at its next safe point (no tool at work), or after this.
       pause-wait: ${BATON_CLAUDE_CODE_TASK_PAUSE_WAIT:2m}
+    # Days a task's transcript (what it was told, said and did) is kept after its last entry.
+    transcript-retention-days: ${BATON_CLAUDE_CODE_TRANSCRIPT_RETENTION_DAYS:90}
     # Who sees everyone's tasks in Agent activity, and may pause, resume or cancel them (support).
     # Nobody holds it unless given it: being a console administrator (baton-admin) is not enough.
     activity-admin-role: ${BATON_ACTIVITY_ADMIN_ROLE:baton-activity-admin}

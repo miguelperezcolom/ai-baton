@@ -82,4 +82,20 @@ class StreamJsonEventsTest {
         assertThat(StreamJsonEvents.toolResults("{\"type\":\"assistant\",\"message\":{}}")).isZero();
         assertThat(StreamJsonEvents.toolResults("not json \"tool_result\"")).isZero();
     }
+
+    @Test
+    void tool_results_are_read_cut_short() {
+        var events = StreamJsonEvents.parse("""
+                {"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"a","content":"ok"},
+                 {"type":"tool_result","tool_use_id":"b","is_error":true,
+                  "content":[{"type":"text","text":"boom"},{"type":"image"}]}]}}""".replace("\n", ""));
+        assertThat(events).containsExactly(new TurnEvent.ToolResult("ok", false),
+                new TurnEvent.ToolResult("boom\n[image]", true));
+
+        var big = "x".repeat(StreamJsonEvents.TOOL_RESULT_MAX + 10);
+        var cut = (TurnEvent.ToolResult) StreamJsonEvents.parse(
+                "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\""
+                        + big + "\"}]}}").getFirst();
+        assertThat(cut.content()).startsWith("x".repeat(StreamJsonEvents.TOOL_RESULT_MAX)).endsWith("(10 more characters)");
+    }
 }

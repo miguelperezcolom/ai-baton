@@ -57,12 +57,24 @@ public record Task(String id, String account, String conversation, String title,
         }
     }
 
-    /** Who asked, as their token said, and the agent it was asked through (null when asked directly). */
+    /**
+     * Who asked, as their token said, and the agent it was asked through (null when asked directly).
+     *
+     * @param link   where it came from, for a person to open: the issue or the commit that started
+     *               it; null when it was asked directly
+     * @param source that place in a few words ({@code issue owner/repo#3}); null with no link
+     */
     public record Origin(String subject, String username, List<String> roles, String tenant,
-                         String agentId, String llmId, String model) {
+                         String agentId, String llmId, String model, String link, String source) {
 
         public Origin {
             roles = roles == null ? List.of() : List.copyOf(roles);
+        }
+
+        /** Asked directly, or from before tasks said where they came from. */
+        public Origin(String subject, String username, List<String> roles, String tenant,
+                      String agentId, String llmId, String model) {
+            this(subject, username, roles, tenant, agentId, llmId, model, null, null);
         }
 
         public String who() {
