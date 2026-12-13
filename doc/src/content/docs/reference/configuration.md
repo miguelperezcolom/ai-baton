@@ -74,6 +74,7 @@ Applies only when the LLM, MCP, RAG and agent catalogues are all empty.
 | `BATON_GITOPS_BRANCH` | `main` | |
 | `BATON_GITOPS_PATH` | `baton` | Directory in the repository that holds the YAML. |
 | `BATON_GITOPS_GITHUB_TOKEN` | | GitHub token with read access (private repositories). |
+| `BATON_GITHUB_AUTOPILOT_SECRET` | | HMAC secret of the [GitHub autopilot](/guides/github-autopilot/)'s webhooks. Required for `POST /webhooks/github/autopilot/{account}` to accept an event. |
 | `BATON_GITOPS_WEBHOOK_SECRET` | | HMAC secret of the GitHub webhook. Required for `POST /webhooks/github` to accept a push. |
 | `BATON_GITOPS_SYNC_ON_STARTUP` | `true` | Sync once the control plane is ready. |
 | `BATON_GITOPS_POLL_ENABLED` | `false` | Sync on a timer. |

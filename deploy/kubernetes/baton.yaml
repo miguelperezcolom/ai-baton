@@ -118,6 +118,7 @@ spec:
           env:
             - {name: BATON_SERVICE_TOKEN, valueFrom: {secretKeyRef: {name: baton, key: BATON_SERVICE_TOKEN}}}
             - {name: BATON_CRYPTO_KEY, valueFrom: {secretKeyRef: {name: baton, key: BATON_CRYPTO_KEY}}}
+            - {name: BATON_GITHUB_AUTOPILOT_SECRET, valueFrom: {secretKeyRef: {name: baton, key: BATON_GITHUB_AUTOPILOT_SECRET, optional: true}}}
             - {name: BATON_DB_URL, value: "jdbc:postgresql://postgres:5432/baton"}
             - {name: BATON_DB_PASSWORD, valueFrom: {secretKeyRef: {name: baton, key: BATON_DB_PASSWORD}}}
             - {name: BATON_SEED_LLM_PROVIDER, value: "${SEED_LLM_PROVIDER}"}

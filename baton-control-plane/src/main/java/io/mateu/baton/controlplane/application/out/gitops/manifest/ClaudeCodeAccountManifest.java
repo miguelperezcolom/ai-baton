@@ -21,5 +21,6 @@ public record ClaudeCodeAccountManifest(String id, String name, String owner, St
                                         Integer taskTimeoutMinutes, String notifyEmail, String notifyUrl,
                                         Boolean remoteControl, List<String> pluginMarketplaces,
                                         List<String> plugins, List<String> skills, String effort,
-                                        Integer maxConcurrentTasks, List<String> notifyEvents) {
+                                        Integer maxConcurrentTasks, List<String> notifyEvents,
+                                        io.mateu.baton.controlplane.domain.aggregates.claudecode.vo.GitHubAutopilot github) {
 }

@@ -119,6 +119,14 @@ baton:
     poll-interval-ms: ${BATON_GITOPS_POLL_MS:300000}
     api-base: ${BATON_GITOPS_API_BASE:https://api.github.com}
 
+  # The GitHub autopilot: POST /webhooks/github/autopilot/{account} takes a repository's issue,
+  # comment, pull request, review and push events, checks GitHub's signature against this secret and
+  # passes them on to baton-claude-code, where the account's settings decide what is work. Without
+  # the secret every event is refused.
+  github:
+    autopilot:
+      webhook-secret: ${BATON_GITHUB_AUTOPILOT_SECRET:}
+
   # Flows: automations Baton keeps and EventConductor runs. Each enabled flow is committed as
   # <id>.ec.yaml to a Git repository owned by this service, which EventConductor imports from
   # (WORKFLOW_GITIMPORT_REPOSITORIES_n_URL=file://<that path>); after a commit the engine is asked to
