@@ -164,9 +164,11 @@ engine ──task + assertion──▶ workflow worker ──token for api-mcp, 
   fails (`TokenUnavailable`) rather than call the tool as the worker.
 - The worker's client is `baton.workflow.token-exchange.*` (`token-uri`, `client-id`,
   `client-secret`), by default its identity client (`baton.workflow.identity.*`).
-- The identity provider must trust the engine as an issuer of subject tokens: in Keycloak, an
-  identity provider of type "JSON Web Key Set" on the engine's `/workflow/.well-known/jwks.json`, and
-  token-exchange permission for the worker's client to `tokenAudience`.
+- The worker's client may exchange for `tokenAudience`. The compose realm has it for api-mcp:
+  `workflow-agent-executor` with standard token exchange and an audience mapper for `baton-api-mcp`.
+- The identity provider must also trust the engine as an issuer of subject tokens (the engine's
+  `/workflow/.well-known/jwks.json`). That comes with EventConductor's token-exchange release and is
+  not in the compose realm yet.
 
 Not yet: the engine-mediated exchange (`POST /workflow/api/worker/token-exchange`, for setups where
 only the engine is a client of the IdP) and verifying the assertion in the worker itself before the
