@@ -64,12 +64,13 @@
     },
     {
       "clientId": "workflow-agent-executor",
-      "name": "EventConductor AGENT step",
+      "name": "EventConductor AGENT step and the durable worker (exchanges for api-mcp on behalf of the process's initiator)",
       "publicClient": false,
       "secret": "dev-workflow-agent-executor-secret",
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": true,
+      "attributes": {"standard.token.exchange.enabled": "true"},
       "protocolMappers": [
         {
           "name": "workflow-agent-executor audience",
@@ -80,6 +81,12 @@
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
+        },
+        {
+          "name": "baton-api-mcp audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.client.audience": "baton-api-mcp", "access.token.claim": "true", "id.token.claim": "false"}
         }
       ]
     },
