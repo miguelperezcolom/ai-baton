@@ -34,6 +34,8 @@ public class TokenExchanger {
 
     public static final String GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
     public static final String ACCESS_TOKEN = "urn:ietf:params:oauth:token-type:access_token";
+    /** A subject token that is a JWT but not an access token: EventConductor's task assertion. */
+    public static final String JWT = "urn:ietf:params:oauth:token-type:jwt";
     private static final Duration EARLY_RENEWAL = Duration.ofSeconds(30);
     private static final int MAX_CACHED = 10_000;
 
@@ -76,17 +78,26 @@ public class TokenExchanger {
      * @throws ExchangeException when there is no token to exchange or the provider gives none back
      */
     public String exchange(Client client, String authorization, String audience, String scope) {
+        return exchange(client, authorization, ACCESS_TOKEN, audience, scope);
+    }
+
+    /**
+     * As {@link #exchange(Client, String, String, String)}, for a subject token of another type
+     * ({@link #JWT} for an EventConductor task assertion: a durable workflow acting for the person who
+     * started the process, long after that person's own token expired).
+     */
+    public String exchange(Client client, String authorization, String subjectTokenType, String audience, String scope) {
         var subject = bare(authorization);
         if (subject == null) {
             throw new ExchangeException("There is no caller token to exchange.");
         }
-        var key = key(client, subject, audience, scope);
+        var key = key(client, subject + "\u0000" + subjectTokenType, audience, scope);
         var cached = cache.get(key);
         var now = clock.instant();
         if (cached != null && now.isBefore(cached.renewAt())) {
             return "Bearer " + cached.token();
         }
-        var fresh = request(client, subject, audience, scope);
+        var fresh = request(client, subject, subjectTokenType, audience, scope);
         if (cache.size() >= MAX_CACHED) {
             cache.values().removeIf(c -> !now.isBefore(c.renewAt()));
             if (cache.size() >= MAX_CACHED) {
@@ -97,10 +108,10 @@ public class TokenExchanger {
         return "Bearer " + fresh.token();
     }
 
-    private Cached request(Client client, String subject, String audience, String scope) {
+    private Cached request(Client client, String subject, String subjectTokenType, String audience, String scope) {
         var form = new StringBuilder("grant_type=").append(encode(GRANT))
                 .append("&subject_token=").append(encode(subject))
-                .append("&subject_token_type=").append(encode(ACCESS_TOKEN))
+                .append("&subject_token_type=").append(encode(subjectTokenType))
                 .append("&requested_token_type=").append(encode(ACCESS_TOKEN))
                 .append("&client_id=").append(encode(client.clientId()))
                 .append("&client_secret=").append(encode(client.clientSecret()));

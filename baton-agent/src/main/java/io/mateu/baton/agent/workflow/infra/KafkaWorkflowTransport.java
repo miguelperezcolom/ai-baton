@@ -14,9 +14,12 @@ import java.util.*;
 public final class KafkaWorkflowTransport implements Publisher,AutoCloseable {
     private final KafkaConsumer<String,String> consumer;private final KafkaProducer<String,String> producer;
     private final WorkflowAgentRunner runner;private final Store store;private final ObjectMapper mapper;
-    private final String replies;private volatile boolean running=true;private final Thread thread;
+    private final String replies;private volatile boolean running=true;private final Thread thread;private final TaskAssertions assertions;
     public KafkaWorkflowTransport(String brokers,String topic,String group,String replies,WorkflowAgentRunner runner,Store store,ObjectMapper mapper) {
-        this.runner=runner;this.store=store;this.mapper=mapper;this.replies=replies;
+        this(brokers,topic,group,replies,runner,store,mapper,new TaskAssertions());
+    }
+    public KafkaWorkflowTransport(String brokers,String topic,String group,String replies,WorkflowAgentRunner runner,Store store,ObjectMapper mapper,TaskAssertions assertions) {
+        this.runner=runner;this.store=store;this.mapper=mapper;this.replies=replies;this.assertions=assertions;
         var cp=new Properties();cp.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,brokers);cp.put(ConsumerConfig.GROUP_ID_CONFIG,group);
         cp.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG,false);cp.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,"earliest");
         cp.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,StringDeserializer.class);cp.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,StringDeserializer.class);
@@ -51,6 +54,9 @@ public final class KafkaWorkflowTransport implements Publisher,AutoCloseable {
                 envelope.path("agentRef").asText(),envelope.path("taskPrompt").asText(""),mapper.convertValue(envelope.path("input"),Map.class),
                 selection(envelope,"mcp"),selection(envelope,"rag"),selection(envelope,"peers"),envelope.path("outputVariable").asText(),millis,
                 envelope.hasNonNull("initiatingActor")?envelope.path("initiatingActor").asText():null,List.of(),envelope.path("timeoutMillis").asLong(300000));
+        // the engine's signed word for this task (EventConductor task assertions): kept in memory for tools
+        // called on behalf of the process's initiator; never stored with the execution
+        if(node.hasNonNull("assertion"))assertions.remember(id,node.path("assertion").asText());
         runner.submit(request);
     }
     private List<String> selection(JsonNode node,String field){if(!node.hasNonNull(field))return null;return mapper.convertValue(node.get(field),new com.fasterxml.jackson.core.type.TypeReference<List<String>>(){});}

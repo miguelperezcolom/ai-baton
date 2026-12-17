@@ -11,7 +11,16 @@ public record WorkflowAgentConfig(String agentId, String agentName, String agent
                       Double temperature, Integer maxTokens, String apiKey) {
         @Override public String toString() { return "WorkflowLlm[" + id + "]"; }
     }
-    public record Mcp(String id, String name, String url, String transport, long timeoutSeconds) {}
+    /**
+     * @param callerToken   who the worker calls it as: EXCHANGE = on behalf of the process's initiator (a
+     *                      token for {@code tokenAudience}), NONE = no token, unset/FORWARD = the worker
+     */
+    public record Mcp(String id, String name, String url, String transport, long timeoutSeconds,
+                      String callerToken, String tokenAudience) {
+        public Mcp(String id, String name, String url, String transport, long timeoutSeconds) {
+            this(id, name, url, transport, timeoutSeconds, null, null);
+        }
+    }
     public record Rag(String id, String name, String kind, String connectionUrl, String collection,
                       String embeddingModel, int topK, String description) {}
     public record Peer(String id, String name, String description, String a2aUrl) {}

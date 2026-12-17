@@ -14,7 +14,7 @@ for its tools each time it connects.
 | `transport` | `SSE` or `STREAMABLE_HTTP`. |
 | `timeoutSeconds` | Default 60. |
 | `description` | For people reading the catalogue. |
-| `callerToken` | What the server receives of the caller's token: `FORWARD` (default, the token as it came), `EXCHANGE` (a token exchanged for `tokenAudience` only, RFC 8693) or `NONE`. See [Token exchange](/guides/security/#baton-token-exchange). |
+| `callerToken` | What the server receives of the caller's token: `FORWARD` (default, the token as it came), `EXCHANGE` (a token exchanged for `tokenAudience` only, RFC 8693) or `NONE`. See [Token exchange](/guides/security/#baton-token-exchange). In a durable workflow, `EXCHANGE` means on behalf of the person who started the process; unset, the worker's own identity. |
 | `tokenAudience` | `EXCHANGE`: who the exchanged token is for (in Keycloak, the server's client id). |
 
 "Test connection" probes that endpoint with a `GET`.

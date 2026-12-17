@@ -48,4 +48,14 @@ public final class WorkflowPorts {
     public static class DelegationUnavailable extends RuntimeException { public DelegationUnavailable(String message){super(message);} public DelegationUnavailable(String message,Throwable cause){super(message,cause);} }
     public interface Delegation { void dispatch(Request parent, Tool tool); }
     public interface Publisher { void publish(String kind, String payload); }
+    /**
+     * A token for the person a process runs for (its initiator), for one audience: how a durable
+     * workflow calls a tool on behalf of that person rather than as the worker. Never persisted.
+     */
+    public interface InitiatorTokens {
+        /** @return an {@code Authorization} header value; @throws TokenUnavailable when none can be had */
+        String authorizationFor(Request request, String audience);
+    }
+    /** No token for the initiator: the step fails rather than call the tool as someone else. */
+    public static class TokenUnavailable extends RuntimeException { public TokenUnavailable(String message){super(message);} }
 }

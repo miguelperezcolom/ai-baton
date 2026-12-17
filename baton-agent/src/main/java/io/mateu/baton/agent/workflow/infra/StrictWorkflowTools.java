@@ -16,9 +16,12 @@ import java.util.*;
 
 /** Chat's lenient MCP policy is deliberately not used by durable workflow execution. */
 public final class StrictWorkflowTools implements ToolFactory {
-    private final HttpWorkflowCatalogue catalogue;private final WorkflowIdentity identity;private final ObjectMapper mapper;
+    private final HttpWorkflowCatalogue catalogue;private final WorkflowIdentity identity;private final ObjectMapper mapper;private final WorkflowMcpAuthorization authorization;
     private static final String MESSAGE_SCHEMA="{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}";
-    public StrictWorkflowTools(HttpWorkflowCatalogue catalogue,WorkflowIdentity identity,ObjectMapper mapper){this.catalogue=catalogue;this.identity=identity;this.mapper=mapper;}
+    public StrictWorkflowTools(HttpWorkflowCatalogue catalogue,WorkflowIdentity identity,ObjectMapper mapper){this(catalogue,identity,mapper,null);}
+    /** @param initiatorTokens how a server set to EXCHANGE gets a token for the process's initiator; null: none can */
+    public StrictWorkflowTools(HttpWorkflowCatalogue catalogue,WorkflowIdentity identity,ObjectMapper mapper,InitiatorTokens initiatorTokens){
+        this.catalogue=catalogue;this.identity=identity;this.mapper=mapper;this.authorization=new WorkflowMcpAuthorization(identity::authorization,initiatorTokens);}
     @Override public Tools open(Request request) {
         var config=catalogue.config(request.rootInvocationId(),request.agentRef()).config();
         validateSelection(request.mcp(),config.mcps()==null?List.of():config.mcps().stream().map(AgentConfig.Mcp::id).toList());
@@ -36,11 +39,15 @@ public final class StrictWorkflowTools implements ToolFactory {
                 var origin=endpointUri.getScheme()+"://"+endpointUri.getRawAuthority();
                 var path=endpointUri.getRawPath();
                 var endpoint=path==null||path.isBlank()||"/".equals(path)?("SSE".equalsIgnoreCase(mcp.transport())?"/sse":"/mcp"):path;
+                // who the server sees: the worker, or (EXCHANGE) the process's initiator; checked now, so a
+                // missing token fails the step before the model plans with tools it cannot call
+                authorization.forServer(mcp,request);
+                final var server=mcp;
                 io.modelcontextprotocol.spec.McpClientTransport transport;
                 if("SSE".equalsIgnoreCase(mcp.transport())) transport=HttpClientSseClientTransport.builder(origin).sseEndpoint(endpoint).connectTimeout(duration).customizeClient(b->b.connectTimeout(duration))
-                        .httpRequestCustomizer((b,method,uri,body,ctx)->b.header("Authorization",identity.authorization())).build();
+                        .httpRequestCustomizer((b,method,uri,body,ctx)->{var value=authorization.forServer(server,request);if(value!=null)b.header("Authorization",value);}).build();
                 else transport=HttpClientStreamableHttpTransport.builder(origin).endpoint(endpoint).connectTimeout(duration).customizeClient(b->b.connectTimeout(duration))
-                        .httpRequestCustomizer((b,method,uri,body,ctx)->b.header("Authorization",identity.authorization())).build();
+                        .httpRequestCustomizer((b,method,uri,body,ctx)->{var value=authorization.forServer(server,request);if(value!=null)b.header("Authorization",value);}).build();
                 var client=McpClient.sync(transport).requestTimeout(duration).clientInfo(new McpSchema.Implementation(toolName(mcp.id()),"1.0")).build();
                 opened.clients.add(client);client.initialize();
                 for(var tool:client.listTools().tools()) {
