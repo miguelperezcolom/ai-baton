@@ -137,10 +137,40 @@ person and roles, accepted by that service alone.
 |---|---|---|
 | Agent runtime → MCP server | the server's `callerToken: EXCHANGE` and `tokenAudience` | The agent exchanges the caller's token for `tokenAudience`, as the client `BATON_TOKEN_EXCHANGE_CLIENT_ID` / `_CLIENT_SECRET` at `BATON_TOKEN_EXCHANGE_TOKEN_URL`. Without that client, or if the exchange is refused, the server gets no token and is skipped for the prompt. `FORWARD` (the default) sends the token as it came; `NONE`, nothing. |
 | api-mcp → API | the API's auth `TOKEN_EXCHANGE` with `tokenUrl`, `clientId`, `audience` and the client secret | api-mcp exchanges the token of whoever called the tool for `audience`. |
+| Workflow worker → MCP server | the server's `callerToken: EXCHANGE` and `tokenAudience` | **On behalf of the person who started the process.** The worker exchanges the task's engine-signed assertion (EventConductor task assertions) for `tokenAudience`, as its own client. See [Workflows on behalf of the initiator](#baton-workflows-on-behalf-of-the-initiator). Unset or `FORWARD`: the worker's own identity, as before; `NONE`: nothing. |
 
 Exchanged tokens are cached per caller and audience until 30 seconds before they expire, keyed by
 a hash of the caller's token. Flows have no person's token to exchange (they run later, as
 EventConductor's client): they use the API's own credential, and the run records who started it.
+
+### Baton workflows on behalf of the initiator
+
+A durable workflow runs long after the person who started it signed in: there is no token of theirs
+to forward, and EventConductor never stores one. Instead, with task assertions on in the engine
+(`workflow.security.task-assertions.enabled`), every agent task arrives with a short-lived JWS the
+engine signs: which task, for which process, and its initiator (subject, roles, scopes). For an MCP
+server set to `callerToken: EXCHANGE`, the workflow worker exchanges that assertion
+(`subject_token_type` `urn:ietf:params:oauth:token-type:jwt`) for a token for `tokenAudience`:
+
+```
+engine ──task + assertion──▶ workflow worker ──token for api-mcp, as the initiator──▶ api-mcp
+   (checks requiredRoles against the person's roles) ──TOKEN_EXCHANGE for the API──▶ the API
+   (checks the token's audience and the use case's roles)
+```
+
+- The assertion is kept in memory only, until it expires; it is never written to the workflow
+  store. A worker that restarts mid-task has none for that task.
+- No fallback: without an assertion, an audience, an exchange client or the IdP's consent, the step
+  fails (`TokenUnavailable`) rather than call the tool as the worker.
+- The worker's client is `baton.workflow.token-exchange.*` (`token-uri`, `client-id`,
+  `client-secret`), by default its identity client (`baton.workflow.identity.*`).
+- The identity provider must trust the engine as an issuer of subject tokens: in Keycloak, an
+  identity provider of type "JSON Web Key Set" on the engine's `/workflow/.well-known/jwks.json`, and
+  token-exchange permission for the worker's client to `tokenAudience`.
+
+Not yet: the engine-mediated exchange (`POST /workflow/api/worker/token-exchange`, for setups where
+only the engine is a client of the IdP) and verifying the assertion in the worker itself before the
+task runs (the IdP verifies it at the exchange). Both come with EventConductor's next release.
 
 ### Keycloak setup for Baton token exchange
 

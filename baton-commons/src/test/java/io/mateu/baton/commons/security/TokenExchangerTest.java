@@ -92,4 +92,22 @@ class TokenExchangerTest {
         assertThrows(TokenExchanger.ExchangeException.class, () -> exchanger.exchange(client, null, "orders-api", null));
         assertEquals(0, calls.get());
     }
+
+    @Test
+    void an_engine_task_assertion_is_exchanged_as_a_jwt_subject_token() {
+        var header = exchanger.exchange(client, "engine.signed.assertion", TokenExchanger.JWT, "api-mcp", null);
+
+        assertEquals("Bearer exchanged-for-api-mcp", header);
+        assertEquals("engine.signed.assertion", form.get().get("subject_token"));
+        assertEquals(TokenExchanger.JWT, form.get().get("subject_token_type"));
+        assertEquals(TokenExchanger.ACCESS_TOKEN, form.get().get("requested_token_type"));
+    }
+
+    @Test
+    void the_same_token_as_another_subject_type_is_not_served_from_the_cache() {
+        exchanger.exchange(client, "same", "api-mcp", null);
+        exchanger.exchange(client, "same", TokenExchanger.JWT, "api-mcp", null);
+
+        assertEquals(2, calls.get());
+    }
 }

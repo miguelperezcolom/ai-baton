@@ -55,7 +55,7 @@ public class GitOpsWorkflowCataloguePublisher implements WorkflowCataloguePublis
                     if (!enabled(m.enabled()) || m.url() == null || m.transport() == null)
                         throw new IllegalArgumentException("MCP dependency is unavailable");
                     tools.add(new WorkflowAgentConfig.Mcp(id, name(m.name(), id), m.url(), m.transport().name(),
-                            m.timeoutSeconds() == null ? 60 : m.timeoutSeconds()));
+                            m.timeoutSeconds() == null ? 60 : m.timeoutSeconds(), m.callerToken(), m.tokenAudience()));
                 }
                 var sources = new ArrayList<WorkflowAgentConfig.Rag>();
                 var localRetrieval = new TreeMap<String, WorkflowCatalogueStore.FrozenRag>();
