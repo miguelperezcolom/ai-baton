@@ -10,12 +10,21 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels its previous run; main and the tags are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     name: Build & test
-    runs-on: ubuntu-latest
+    # Our own runner while the repository variable PR_RUNNER names its labels, as in ["self-hosted","hetzner"]; without
+    # the variable, or for a fork's pull request, GitHub's.
+    runs-on: ${{ vars.PR_RUNNER && github.event.pull_request.head.repo.full_name == github.repository && fromJSON(vars.PR_RUNNER) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/self-hosted-setup
 
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -32,7 +41,7 @@ jobs:
 
       # Before the images, which use it too
       - name: Share what was downloaded
-        if: github.ref == 'refs/heads/main' && steps.maven.outputs.hit != 'true'
+        if: runner.environment != 'self-hosted' && github.ref == 'refs/heads/main' && steps.maven.outputs.hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
@@ -49,7 +58,8 @@ jobs:
     needs: build
     # Published from main (tag `main`) and from version tags (`0.1.0`, `latest`); a pull request
     # only checks that the image builds.
-    runs-on: ubuntu-latest
+    # Pull requests as in `build`; what is published is always built by GitHub's.
+    runs-on: ${{ vars.PR_RUNNER && github.event.pull_request.head.repo.full_name == github.repository && fromJSON(vars.PR_RUNNER) || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
@@ -60,6 +70,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Maven downloads
+        id: maven
         uses: ./.github/actions/maven
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -88,7 +99,7 @@ jobs:
         with:
           context: .
           build-args: MODULE=${{ matrix.module }}
-          build-contexts: maven-repo=/home/runner/.m2/repository
+          build-contexts: maven-repo=${{ steps.maven.outputs.repository }}
           # baton-claude-code has its own stage (the CLI and a toolchain); the others are the last one.
           target: ${{ matrix.module == 'baton-claude-code' && 'claude-code' || 'runtime' }}
           platforms: linux/amd64,linux/arm64

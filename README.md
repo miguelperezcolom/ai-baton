@@ -129,6 +129,9 @@ CI asks it for as little as possible, with nothing of our own to keep running:
 - **A new job that runs Maven** adds `- uses: ./.github/actions/maven` after `setup-java`, without `cache: maven`: that
   one saves a copy per pull request, and those evict the shared one.
 - **A new image that runs Maven** also needs the `maven-repo` build context, as in `ci.yml` and the `Dockerfile`.
+- **Our own runner.** While the repository variable `PR_RUNNER` holds its labels, such as `["self-hosted","hetzner"]`, the
+  pull requests of this repository run there, with a local repository of its own. Delete the variable before removing the
+  machine: a job waits for a runner that is not there. Forks and everything published always use GitHub's.
 - **The mirror down or closed?** Delete its profile from `.github/actions/maven/settings.xml`.
 
 `mvn` on your machine is not affected. `docker build` uses the mirror and the retries too.
