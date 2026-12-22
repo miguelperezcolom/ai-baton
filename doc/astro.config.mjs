@@ -61,6 +61,7 @@ export default defineConfig({
 						{ label: 'Baton compared', slug: 'guides/comparison' },
 						{ label: 'Quickstart', slug: 'guides/quickstart' },
 						{ label: 'Deploy on Kubernetes', slug: 'guides/deploy-kubernetes' },
+						{ label: 'Deploy on one server', slug: 'guides/deploy-vm' },
 						{ label: 'Architecture', slug: 'guides/architecture' },
 						{ label: 'The console', slug: 'guides/console' },
 					],
