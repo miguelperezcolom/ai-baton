@@ -15,6 +15,9 @@ outputs:
   key:
     description: The cache key of this checkout's pom.xml files
     value: ${{ steps.key.outputs.key }}
+  repository:
+    description: Where the local repository is
+    value: ${{ steps.key.outputs.repository }}
   hit:
     description: Whether there is an entry for exactly these pom.xml files
     value: ${{ steps.restore.outputs.cache-hit }}
@@ -26,11 +29,16 @@ runs:
       env:
         KEY: maven-repo-v1-${{ hashFiles('**/pom.xml') }}
       run: |
-        mkdir -p ~/.m2/repository
+        # a self-hosted runner keeps one of its own between runs (self-hosted-setup)
+        repository=~/.m2/repository
+        [ "$RUNNER_ENVIRONMENT" != self-hosted ] || repository+="-$RUNNER_NAME"
+        mkdir -p "$repository"
+        echo "repository=$repository" >> "$GITHUB_OUTPUT"
         echo "key=$KEY" >> "$GITHUB_OUTPUT"
         echo "MAVEN_ARGS=-gs $GITHUB_WORKSPACE/.github/actions/maven/settings.xml" \
           -Daether.{connector,transport}.http.retryHandler.{count=8,interval=5000,intervalMax=60000} >> "$GITHUB_ENV"
     - id: restore
+      if: runner.environment != 'self-hosted'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.m2/repository
