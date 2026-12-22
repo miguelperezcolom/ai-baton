@@ -9,7 +9,7 @@ ARG CLAUDE_CODE_VERSION=2.1.337
 FROM scratch AS maven-repo
 
 # The jar is the same on every architecture: build it once, natively.
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS build
+FROM --platform=$BUILDPLATFORM maven:3.10.2-eclipse-temurin-27 AS build
 ARG MODULE
 WORKDIR /src
 # The mirror and the retries CI uses everywhere (.github/actions/maven)
