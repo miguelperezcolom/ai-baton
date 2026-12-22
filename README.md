@@ -1,5 +1,8 @@
 # Baton
 
+[![Tests](https://raw.githubusercontent.com/miguelperezcolom/ai-baton/test-report/tests.svg)](https://github.com/miguelperezcolom/ai-baton/tree/test-report)
+[![Coverage](https://raw.githubusercontent.com/miguelperezcolom/ai-baton/test-report/coverage.svg)](https://github.com/miguelperezcolom/ai-baton/tree/test-report)
+
 Baton is an open-source platform to govern and run AI agents. You declare the models, MCP servers,
 APIs, RAG sources and agents in one control plane, and Baton runs the agents: in a chat, over A2A,
 or as a step of a business process in [EventConductor](https://github.com/miguelperezcolom/eventconductor).
