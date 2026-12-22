@@ -5,26 +5,28 @@
 ARG MODULE=baton-control-plane
 ARG CLAUDE_CODE_VERSION=2.1.337
 
+# Empty, unless the build brings a local Maven repository, as CI does: --build-context maven-repo=<directory>
+FROM scratch AS maven-repo
+
 # The jar is the same on every architecture: build it once, natively.
 FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS build
 ARG MODULE
 WORKDIR /src
-# The poms first, so a source change does not download the dependencies again.
+# The mirror and the retries CI uses everywhere (.github/actions/maven)
+COPY .github/actions/maven/settings.xml /etc/maven-ci.xml
+ENV MAVEN_ARGS="-gs /etc/maven-ci.xml -Dmaven.repo.local.tail=/maven-repo \
+ -Daether.connector.http.retryHandler.count=8 -Daether.connector.http.retryHandler.interval=5000 \
+ -Daether.transport.http.retryHandler.count=8 -Daether.transport.http.retryHandler.interval=5000"
 COPY pom.xml .
-COPY baton-commons/pom.xml baton-commons/
-COPY baton-control-plane/pom.xml baton-control-plane/
-COPY baton-agent/pom.xml baton-agent/
-COPY baton-api-mcp/pom.xml baton-api-mcp/
-COPY baton-claude-code/pom.xml baton-claude-code/
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q -pl ${MODULE} -am dependency:go-offline -DskipTests || true
 COPY doc/src/content/docs doc/src/content/docs
 COPY baton-commons baton-commons
 COPY baton-control-plane baton-control-plane
 COPY baton-agent baton-agent
 COPY baton-api-mcp baton-api-mcp
 COPY baton-claude-code baton-claude-code
-RUN --mount=type=cache,target=/root/.m2 \
+# On a developer's machine the cache mount keeps the downloads. GitHub does not keep it: there they come from
+# /maven-repo, read-only.
+RUN --mount=type=cache,target=/root/.m2 --mount=type=bind,from=maven-repo,target=/maven-repo \
     mvn -B -q -pl ${MODULE} -am package -DskipTests \
  && cp ${MODULE}/target/${MODULE}-*.jar /app.jar
 

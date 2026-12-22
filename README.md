@@ -116,6 +116,23 @@ docker build --build-arg MODULE=baton-agent -t baton-agent .
 Images for `linux/amd64` and `linux/arm64` are published to GHCR from `main` and from version tags:
 `ghcr.io/miguelperezcolom/baton-control-plane`, `baton-agent`, `baton-api-mcp` and `baton-claude-code`.
 
+### What CI downloads from Maven
+
+Maven Central answers `429 Too Many Requests` to GitHub's runners, which share their addresses with everybody else's.
+CI asks it for as little as possible, with nothing of our own to keep running:
+
+1. **One shared local repository.** The build of `main` saves `~/.m2/repository` in GitHub's cache when a `pom.xml`
+   changes. Pull requests and the image builds only read it.
+2. **Google's mirror of Maven Central first**, and Central for what the mirror does not have yet.
+3. **Retries.** A 429 is waited out, up to 8 times, instead of failing the job.
+
+- **A new job that runs Maven** adds `- uses: ./.github/actions/maven` after `setup-java`, without `cache: maven`: that
+  one saves a copy per pull request, and those evict the shared one.
+- **A new image that runs Maven** also needs the `maven-repo` build context, as in `ci.yml` and the `Dockerfile`.
+- **The mirror down or closed?** Delete its profile from `.github/actions/maven/settings.xml`.
+
+`mvn` on your machine is not affected. `docker build` uses the mirror and the retries too.
+
 ## Status
 
 Baton is young (0.x). The catalogue formats and settings may still change between minor versions.

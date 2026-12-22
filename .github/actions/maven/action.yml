@@ -1,0 +1,38 @@
+# What a job does after setup-java so that it hardly asks Maven Central for anything:
+#
+#  - restores ~/.m2/repository as the last build of main left it. Only main saves it (ci.yml): GitHub lets a pull
+#    request's entry be read by that pull request alone, and those evicted the shared one from the 10 GB quota. On main a
+#    changed pom.xml starts from an empty repository, so that old versions do not pile up; a pull request starts from
+#    main's latest and downloads the difference;
+#  - downloads that difference from Google's mirror first (settings.xml);
+#  - waits and retries when a server answers 429. Maven 3.10 renamed those options and ignores the old names, without a
+#    word, so both are given.
+#
+# README.md, "What CI downloads from Maven", explains it to people.
+name: Maven downloads
+description: Shared local repository, a mirror before Maven Central, and retries
+outputs:
+  key:
+    description: The cache key of this checkout's pom.xml files
+    value: ${{ steps.key.outputs.key }}
+  hit:
+    description: Whether there is an entry for exactly these pom.xml files
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - id: key
+      shell: bash
+      env:
+        KEY: maven-repo-v1-${{ hashFiles('**/pom.xml') }}
+      run: |
+        mkdir -p ~/.m2/repository
+        echo "key=$KEY" >> "$GITHUB_OUTPUT"
+        echo "MAVEN_ARGS=-gs $GITHUB_WORKSPACE/.github/actions/maven/settings.xml" \
+          -Daether.{connector,transport}.http.retryHandler.{count=8,interval=5000,intervalMax=60000} >> "$GITHUB_ENV"
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.m2/repository
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ github.event_name == 'pull_request' && 'maven-repo-v1-' || '' }}

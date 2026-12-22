@@ -6,7 +6,7 @@ updates:
     groups:
       spring-ai: {patterns: ["org.springframework.ai:*"]}
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/*]
     schedule: {interval: weekly}
   - package-ecosystem: docker
     directory: /
