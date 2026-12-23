@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -17,6 +18,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.util.ArrayList;
@@ -37,32 +40,51 @@ import java.util.Map;
  *   <li><b>{@code /api/**}</b>: what the console's embedded components (the flow editor) read,
  *       with the same token and role as the console's calls.</li>
  *   <li><b>The GitOps webhook</b>: open, and verified by its HMAC signature in the controller.</li>
- *   <li><b>The page, its static files and health</b>: open — the page is what signs a visitor in.</li>
+ *   <li><b>The page, its static files and health</b>: open to read — the page is what signs a
+ *       visitor in.</li>
+ *   <li><b>Everything else that is not a read</b>: the console's token and role. A new endpoint is
+ *       closed until a rule here opens it.</li>
  * </ul>
  */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig {
 
-    /** Mateu's calls, but not the files it reads at boot, before anyone has signed in. */
-    static final RequestMatcher MATEU_CALLS = request -> {
-        var uri = request.getRequestURI();
-        return uri.startsWith("/mateu/")
-                && !uri.startsWith("/mateu/v3/pwa/")
-                && !uri.equals("/mateu/v3/manifest")
-                && !uri.startsWith("/mateu/v3/bundle");
-    };
+    /**
+     * Matched the way Spring MVC matches the controllers (on the decoded path): a rule on the text of
+     * the address would leave out the other ways of writing that same address.
+     */
+    private static RequestMatcher path(HttpMethod method, String pattern) {
+        var matchers = PathPatternRequestMatcher.withDefaults();
+        return method == null ? matchers.matcher(pattern) : matchers.matcher(method, pattern);
+    }
 
-    static final RequestMatcher WORKFLOW_ENDPOINTS = request -> {
-        var uri = request.getRequestURI();
-        return uri.startsWith("/internal/workflow-agents")
-                || uri.startsWith("/internal/workflow-agent-executions");
-    };
+    private static RequestMatcher path(String pattern) {
+        return path(null, pattern);
+    }
+
+    /** The files the page reads at boot, before anyone has signed in. Only to read them. */
+    static final RequestMatcher MATEU_FILES = new OrRequestMatcher(
+            path(HttpMethod.GET, "/mateu/v3/pwa/**"),
+            path(HttpMethod.GET, "/mateu/v3/manifest"),
+            path(HttpMethod.GET, "/mateu/v3/bundle"),
+            path(HttpMethod.GET, "/mateu/v3/bundle/**"));
+
+    static final RequestMatcher MATEU_CALLS = path("/mateu/**");
+
+    static final RequestMatcher WORKFLOW_ENDPOINTS = new OrRequestMatcher(
+            path("/internal/workflow-agents/**"),
+            path("/internal/workflow-agent-executions/**"));
 
     /** What the console's embedded components read with the console's token (the flow editor). */
-    static final RequestMatcher CONSOLE_API = request -> request.getRequestURI().startsWith("/api/");
+    static final RequestMatcher CONSOLE_API = path("/api/**");
 
-    static final RequestMatcher INTERNAL = request -> request.getRequestURI().startsWith("/internal/");
+    static final RequestMatcher INTERNAL = path("/internal/**");
+
+    /** GitHub's calls: each controller verifies the HMAC signature. */
+    static final RequestMatcher WEBHOOKS = new OrRequestMatcher(
+            path(HttpMethod.POST, "/webhooks/github"),
+            path(HttpMethod.POST, "/webhooks/github/autopilot/{account}"));
 
     @Bean
     ServiceToken serviceToken(@Value("${baton.service-token:}") String value) {
@@ -76,9 +98,16 @@ public class SecurityConfig {
             throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(MATEU_CALLS).hasAuthority(adminRole)
-                        .requestMatchers(CONSOLE_API).hasAuthority(adminRole)
-                        .anyRequest().permitAll())
+                        .requestMatchers(MATEU_FILES).permitAll()
+                        .requestMatchers(MATEU_CALLS, CONSOLE_API).hasAuthority(adminRole)
+                        // their own filters answer for these: the service token, the workflow token
+                        .requestMatchers(INTERNAL).permitAll()
+                        .requestMatchers(WEBHOOKS).permitAll()
+                        // the page, its static files and health: open to read
+                        .requestMatchers(HttpMethod.GET).permitAll()
+                        .requestMatchers(HttpMethod.HEAD).permitAll()
+                        .requestMatchers(HttpMethod.OPTIONS).permitAll()
+                        .anyRequest().hasAuthority(adminRole))
                 .oauth2ResourceServer(oauth -> oauth
                         .bearerTokenResolver(SecurityConfig::bearerToken)
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(new RolesConverter(rolesClaim))))
@@ -89,10 +118,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 401, not a redirect: the 401 is what makes the Mateu client sign in again.
-                .exceptionHandling(e -> e.defaultAuthenticationEntryPointFor(
-                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), MATEU_CALLS)
-                        .defaultAuthenticationEntryPointFor(
-                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), CONSOLE_API));
+                .exceptionHandling(e -> e.authenticationEntryPoint(
+                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
         return http.build();
     }
 

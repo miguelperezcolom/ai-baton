@@ -11,6 +11,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ServletRequestPathUtils;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import java.io.IOException;
 
@@ -29,6 +32,12 @@ public class CallerAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(CallerAuthenticationFilter.class);
 
+    private static final PathPattern CHAT_API = PathPatternParser.defaultInstance.parse("/ai/api/**");
+    private static final PathPattern A2A = PathPatternParser.defaultInstance.parse("/a2a/**");
+    /** An agent's public card: what A2A clients read before they have a token. */
+    private static final PathPattern CARD =
+            PathPatternParser.defaultInstance.parse("/a2a/{agentId}/.well-known/{*file}");
+
     private final TokenVerifier verifier;
     private final String userRole;
 
@@ -43,11 +52,12 @@ public class CallerAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        var path = request.getRequestURI();
-        if (path.startsWith("/a2a/")) {
-            return path.contains("/.well-known/");
+        // Matched as the controllers are, on the decoded path, not on the text of the address.
+        var path = ServletRequestPathUtils.parse(request).pathWithinApplication();
+        if (CARD.matches(path)) {
+            return true;
         }
-        return !path.startsWith("/ai/api/");
+        return !A2A.matches(path) && !CHAT_API.matches(path);
     }
 
     @Override
